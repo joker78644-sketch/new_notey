@@ -92,13 +92,13 @@ button.mini.off{border-style:dashed;border-color:var(--mute);color:var(--mute);o
 <div id="msg" role="status">載入中…</div>
 <section id="list">
 <h1>漢箋</h1>
-<div class="row"><button class="skin" aria-label="切換風格" title="切換風格">◐</button><button id="look">外觀</button><button id="install" hidden>安裝到桌面</button></div>
+<div class="row"><button id="home">返回主畫面</button><button class="skin" aria-label="切換風格" title="切換風格">◐</button><button id="look">外觀</button><button id="install" hidden>安裝到桌面</button></div>
 <div id="lookbox" hidden>
 <div class="row"><label class="btn">更換代表圖示<input id="upicon" type="file" accept="image/*" hidden></label><label class="btn">更換背景<input id="upbg" type="file" accept="image/*" hidden></label><button id="preview">預覽開啟畫面</button><button id="reset">恢復預設</button></div>
 </div>
 <div class="row" id="folders"></div>
 <div class="row" id="ftools"><input id="fname" placeholder="資料夾名稱" style="width:10rem"><button id="fadd">新增資料夾</button></div>
-<div class="row"><button id="new">新增 txt 檔</button><label class="btn">上傳 txt／md<input id="up" type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden></label></div>
+<div class="row"><button id="new">新增文件</button><label class="btn">上傳文件<input id="up" type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden></label></div>
 <input id="find" placeholder="搜尋標題或內文" style="width:100%">
 <div id="items"></div>
 </section>
@@ -136,11 +136,11 @@ function login(){
     b.style.cssText='position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:999;padding:14px 22px;font:inherit;border:0;border-radius:99px;background:var(--accent);color:#fff;box-shadow:0 4px 16px #0004;white-space:nowrap';
     b.onclick=()=>{
       if(!window.google?.accounts)return say('Google 登入元件尚未載入，請稍後再按');
-      google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.file',
+      google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,prompt:sessionStorage.getItem('pick')?'select_account':'',scope:'https://www.googleapis.com/auth/drive.file',
         callback:r=>{
           if(!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,'https://www.googleapis.com/auth/drive.file'))return say('請同意雲端硬碟權限後再試');
           token=r.access_token;try{sessionStorage.setItem('gt',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch{}
-          b.remove();waiting=null;say('');done();
+          try{sessionStorage.removeItem('pick')}catch{}b.remove();waiting=null;say('');done();
         },error_callback:()=>say('登入沒有完成，請再按一次')}).requestAccessToken();
     };
     document.body.append(b);
@@ -481,7 +481,7 @@ const home=()=>folders[folder]?folder:'';
 const parentOf=x=>folders[x.folder]?x.folder:'';
 const inside=(x,id)=>{for(let k=0;x&&folders[x]&&k<30;k++,x=folders[x].folder)if(x===id)return true;return false};
 const path=id=>{const a=[];for(let k=0;folders[id]&&k<30;k++,id=folders[id].folder)a.unshift(folders[id].name);return a.join('／')};
-const write=(id,d)=>{if(col)chain=chain.then(()=>d?col.doc(id).set(d):col.doc(id).delete()).catch(()=>say('儲存失敗，請稍後再試'));else say('目前無法雲端儲存，離開頁面前請先匯出')};
+const write=(id,d)=>{if(col)chain=chain.then(()=>d?col.doc(id).set(d):col.doc(id).delete()).catch(()=>say('儲存失敗，請稍後再試'));else say('目前無法雲端儲存，離開頁面前請先把內容複製起來')};
 $('fadd').onclick=()=>{
   const name=$('fname').value.trim();if(!name)return say('請先輸入資料夾名稱');
   const id=newId();folders[id]={type:'folder',name,folder:home()};write(id,folders[id]);$('fname').value='';say('');list();
@@ -616,7 +616,6 @@ function row(id,isDir){
     });
     if(sub.children.length===1)sub.append(el('span','沒有其他位置，請先新增資料夾'));
   }));
-  if(!isDir)more.append(el('button','匯出原檔 txt',()=>save(id,item.ext,item.orig)),el('button','匯出標註版 md',()=>save(id,'md',body(item))));
   const del=el('button','刪除',()=>{
     if(del.textContent==='刪除')return del.textContent=isDir?'確認刪除（內容移到上一層）':'確認刪除';
     if(isDir){
@@ -746,10 +745,6 @@ const toggleLabel=()=>mini('toggle','注','夾注','noann');
 $('toggle').onclick=()=>{$('text').classList.toggle('noann');toggleLabel()};toggleLabel();
 const noteLabel=()=>mini('tn','筆','筆記','nonote');
 $('tn').onclick=()=>{$('text').classList.toggle('nonote');noteLabel()};noteLabel();
-async function save(id,ext,data){
-  if(!dl)return say('這個瀏覽環境無法下載檔案');
-  try{await dl.save({filename:notes[id].title.replace(/[\\/:*?"<>|]/g,'_')+'.'+ext,data})}catch{say('沒有完成匯出')}
-}
 // 開啟畫面與個人外觀（圖片只存在本人的雲端硬碟與這台裝置的瀏覽器）
 const DEF_ICON=$('logo').src;
 let custom={icon:null,bg:null},loaded=false,shownAt=Date.now();
@@ -811,6 +806,12 @@ addEventListener('appinstalled',()=>{$('install').hidden=true;say('已安裝到�
 $('install').onclick=async()=>{
   if(ask){ask.prompt();ask=null;return}
   say(/iPhone|iPad|iPod/.test(navigator.userAgent)?'請用 Safari 開啟，按「分享」按鈕，再選「加入主畫面」':'請用 Chrome 開啟，按右上角「⋮」，再選「安裝應用程式」或「加到主畫面」');
+};
+$('home').onclick=async()=>{
+  loaded=false;$('splash').style.transition='none';showSplash(true);say('儲存中…');
+  await chain;
+  try{sessionStorage.removeItem('gt');sessionStorage.setItem('pick','1')}catch{}
+  location.reload();
 };
 const LOCKED=['new','up','fadd','upicon','upbg','reset'];
 
