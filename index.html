@@ -74,6 +74,11 @@ html,body{overflow-x:clip}
 @keyframes appear{from{opacity:0;transform:translateY(-6px)}}
 #lookbox,#fbox,#themes,#pal,#zbox,.more,#compose,#nbar{animation:appear .22s ease-out}
 @media(prefers-reduced-motion:reduce){#lookbox,#fbox,#themes,#pal,#zbox,.more,#compose,#nbar{animation:none}}
+#bar>#pal,#bar>#zbox{position:absolute;left:0;right:0;bottom:100%;display:flex;justify-content:center;align-items:center;margin:0;padding:.5rem .75rem;background:var(--card);border-top:1px solid var(--line)}
+#zbox #tidy{flex:none;min-height:0;height:2.1rem}
+#zbox input{flex:1;min-width:0;max-width:20rem}
+button.mini{width:2.5rem;min-width:2.5rem;height:2.5rem;padding:0;border:2px solid var(--accent);border-radius:6px;font-size:1.1rem}
+button.mini.off{border-style:dashed;border-color:var(--mute);color:var(--mute);opacity:.65}
 [hidden]{display:none!important}
 </style></head><body>
 <div id="splash">
@@ -735,10 +740,12 @@ $('up').onchange=async e=>{
   }
   e.target.value='';list();
 };
-const toggleLabel=()=>$('toggle').textContent=$('text').classList.contains('noann')?'顯示夾注':'隱藏夾注';
+function mini(id,char,name,off){const b=$(id),hidden=$('text').classList.contains(off),label=(hidden?'顯示':'隱藏')+name;
+  b.textContent=char;b.title=label;b.setAttribute('aria-label',label);b.classList.add('mini');b.classList.toggle('off',hidden)}
+const toggleLabel=()=>mini('toggle','注','夾注','noann');
 $('toggle').onclick=()=>{$('text').classList.toggle('noann');toggleLabel()};toggleLabel();
-const noteLabel=()=>$('tn').textContent=$('text').classList.contains('nonote')?'顯示筆記':'隱藏筆記';
-$('tn').onclick=()=>{$('text').classList.toggle('nonote');noteLabel()};
+const noteLabel=()=>mini('tn','筆','筆記','nonote');
+$('tn').onclick=()=>{$('text').classList.toggle('nonote');noteLabel()};noteLabel();
 async function save(id,ext,data){
   if(!dl)return say('這個瀏覽環境無法下載檔案');
   try{await dl.save({filename:notes[id].title.replace(/[\\/:*?"<>|]/g,'_')+'.'+ext,data})}catch{say('沒有完成匯出')}
