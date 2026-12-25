@@ -124,3 +124,6 @@ body.split #msg{position:fixed;top:.2rem;left:50%;transform:translateX(-50%);z-i
 @font-face{font-family:"HanjianExt";src:url(hz-2d000.woff2) format("woff2");unicode-range:U+2D000-2DFFF;font-display:swap}
 @font-face{font-family:"HanjianExt";src:url(hz-2e000.woff2) format("woff2");unicode-range:U+2E000-2EFFF;font-display:swap}
 .more .info{flex-basis:100%;color:var(--mute);font-size:.9rem;line-height:1.7}
+#ocrbox{width:min(92vw,560px);max-height:90vh;overflow:auto;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:12px}
+#ocrbox canvas{display:block;max-width:100%;max-height:55vh;margin:.6rem auto;touch-action:none;cursor:crosshair}
+#ocrbox select,#ocrbox input{margin:0 .5rem .5rem 0}
