@@ -1,6 +1,7 @@
 /* 圖譯：拍下的書頁轉成 txt。照片只在這台裝置處理，不上傳、不儲存 */
 {
 const LIB='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const SURE=92; // 把握度低於此值就詢問
 const open=el('button','圖譯');open.id='ocr';open.disabled=true;
 $('up').closest('.row').append(open);
 // 與上傳文件同時解鎖（登入並載入完成後）
@@ -66,7 +67,42 @@ open.onclick=()=>{
   };
   sample.onchange=show;
 
+  // 把握度低的字，逐一請使用者判斷
+  let skip=false;
+  async function review(c,data,page){
+    let text=data.text,from=0;const doubts=[];
+    for(const s of data.symbols){
+      const at=text.indexOf(s.text,from);if(at<0)continue;from=at+s.text.length;
+      if(s.confidence<SURE&&s.text.trim())doubts.push({s,at});
+    }
+    let shift=0;
+    for(let n=0;n<doubts.length&&!skip&&!stop;n++){
+      const{s,at}=doubts[n],p=at+shift,v=await ask(c,s,text,p,`第 ${page} 張，疑字 ${n+1}／${doubts.length}`);
+      text=text.slice(0,p)+v+text.slice(p+s.text.length);shift+=v.length-s.text.length;
+    }
+    return text;
+  }
+  function ask(c,s,text,p,title){
+    return new Promise(done=>{
+      const w=el('dialog','');w.id='ocrask';
+      const b=s.word.bbox,side=Math.max(b.x1-b.x0,b.y1-b.y0,20)*5,pic=el('canvas','');
+      pic.width=pic.height=300;const g=pic.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,300,300);
+      g.drawImage(c,(b.x0+b.x1-side)/2,(b.y0+b.y1-side)/2,side,side,0,0,300,300);
+      const flat=t=>t.replace(/\s/g,''),line=el('p',flat(text.slice(0,p)).slice(-8)+'【'+s.text+'】'+flat(text.slice(p+s.text.length)).slice(0,8));
+      const input=el('input','');input.value=s.text;input.ariaLabel='正確的字';
+      const end=v=>{w.close();w.remove();done(v)};
+      const row=el('div','');row.className='row';
+      for(const t of new Set((s.choices||[]).map(x=>x.text)))if(t.trim()&&t!==s.text)row.append(el('button',t,()=>input.value=t));
+      row.append(el('button','確定',()=>end(input.value.trim())),
+        el('button','其餘都不再詢問',()=>{skip=true;end(input.value.trim())}),
+        el('button','放棄轉錄',()=>{end(s.text);d.close()}));
+      w.append(el('h3',title),el('p','照片中間附近的這個字，辨識結果正確嗎？不對請改掉；清空代表照片上沒有這個字。'),pic,line,input,row);
+      w.oncancel=e=>e.preventDefault();d.append(w);w.showModal();
+    });
+  }
+
   go.onclick=async()=>{
+    skip=false;
     if(!box||box[2]<.05||box[3]<.05)return msg.textContent='請先在示範頁上框出內文範圍';
     busy=true;setup.hidden=pick.hidden=true;
     const pages=[];
@@ -80,7 +116,8 @@ open.onclick=()=>{
         const b=await bitmap(files[i]),c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,2200/Math.max(sw,sh));
         c.width=Math.round(sw*k);c.height=Math.round(sh*k);
         c.getContext('2d').drawImage(b,box[0]*b.width,box[1]*b.height,sw,sh,0,0,c.width,c.height);b.close();
-        pages.push(tidyText((await worker.recognize(c)).data.text));
+        const{data}=await worker.recognize(c);
+        pages.push(tidyText(await review(c,data,i+1)));
         c.width=c.height=0;
       }
       if(stop)return;

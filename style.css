@@ -126,4 +126,7 @@ body.split #msg{position:fixed;top:.2rem;left:50%;transform:translateX(-50%);z-i
 .more .info{flex-basis:100%;color:var(--mute);font-size:.9rem;line-height:1.7}
 #ocrbox{width:min(92vw,560px);max-height:90vh;overflow:auto;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:12px}
 #ocrbox canvas{display:block;max-width:100%;max-height:55vh;margin:.6rem auto;touch-action:none;cursor:crosshair}
+#ocrask{width:min(88vw,380px);max-height:90vh;overflow:auto;background:var(--card);color:inherit;border:2px solid var(--accent);border-radius:12px}
+#ocrask canvas{max-height:35vh}
+#ocrask input{font-size:1.6rem;width:5rem;margin-bottom:.6rem}
 #ocrbox select,#ocrbox input{margin:0 .5rem .5rem 0}
