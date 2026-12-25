@@ -887,7 +887,7 @@ const LOCKED=['new','up','fadd','upicon','upbg','reset'];
 
 /* 設定側選單：字體（只存在這台裝置） */
 {
-const fonts={iansui:'',serif:'"Noto Serif TC",serif',sans:'"Noto Sans TC",sans-serif'};
+const fonts={iansui:'',serif:'"Noto Serif TC"',sans:'"Noto Sans TC"'};
 const box=document.getElementById('setting');
 const useFont=k=>{
   if(!Object.hasOwn(fonts,k))k='iansui';
@@ -898,7 +898,7 @@ const useFont=k=>{
 let saved=null;try{saved=localStorage.getItem('font')}catch{}
 useFont(saved);
 box.addEventListener('change',e=>{useFont(e.target.value);try{localStorage.setItem('font',e.target.value)}catch{}});
-document.getElementById('gear').onclick=()=>box.showModal();
+document.getElementById('gear').onclick=()=>{document.getElementById('fonts').open=false;box.showModal()};
 document.getElementById('setclose').onclick=()=>box.close();
-box.addEventListener('click',e=>{if(e.target===box&&e.clientX<box.getBoundingClientRect().left)box.close()});
+box.addEventListener('click',e=>{if(e.target===box&&e.clientX>box.getBoundingClientRect().right)box.close()});
 }

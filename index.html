@@ -9,7 +9,7 @@
 <link id="touch" rel="apple-touch-icon" href="icon.png">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <link href="https://fonts.googleapis.com/css2?family=Iansui&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=2"></head><body>
+<link rel="stylesheet" href="style.css?v=3"></head><body>
 <div id="splash">
 <div id="halo" aria-hidden="true"><i style="--x:28%;--c:#8b3ff0;--d:-1s;--y:55vh"></i><i style="--x:72%;--c:#ff4f9a;--d:-4s;--y:25vh"></i><i style="--x:48%;--c:#ffae2b;--d:-7s;--y:5vh"></i></div>
 <div id="tile"><img id="logo" src="logo.png" alt="漢箋圖示"></div>
@@ -33,11 +33,11 @@
 <button id="gear" aria-label="設定" title="設定"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.3 2.5h3.4l.5 2.7 1.7 1 2.6-.9 1.7 3-2.1 1.8v2l2.1 1.8-1.7 3-2.6-.9-1.7 1-.5 2.7h-3.4l-.5-2.7-1.7-1-2.6.9-1.7-3 2.1-1.8v-2L3.8 8.3l1.7-3 2.6.9 1.7-1z"/></svg></button>
 <dialog id="setting" aria-labelledby="settitle">
 <div id="sethead"><h2 id="settitle">設定</h2><button id="setclose" aria-label="關閉" title="關閉">✕</button></div>
-<fieldset id="fonts"><legend>字體</legend>
+<details id="fonts"><summary>字體</summary>
 <label style="font-family:Iansui"><input type="radio" name="font" value="iansui">芫荽</label>
 <label style="font-family:'Noto Serif TC',serif"><input type="radio" name="font" value="serif">思源宋體</label>
 <label style="font-family:'Noto Sans TC',sans-serif"><input type="radio" name="font" value="sans">思源黑體</label>
-</fieldset>
+</details>
 </dialog>
 </section>
 <section id="read" hidden>
@@ -59,4 +59,4 @@
 <div id="themes" hidden><button data-t="light">白天</button><button data-t="dark">夜晚</button><button data-t="paper">宣紙</button><button data-t="green">青瓷</button></div>
 <div id="side" hidden><nav id="drawer" aria-label="同資料夾文件"></nav><button id="ham" aria-label="同資料夾文件" title="同資料夾文件">☰</button></div>
 </main>
-<script src="app.js?v=2"></script></body></html>
+<script src="app.js?v=3"></script></body></html>
