@@ -884,3 +884,21 @@ const LOCKED=['new','up','fadd','upicon','upbg','reset'];
       if(!$('list').hidden)list();else if(changed&&!note&&!edit&&!$('read').hidden)render();
     },e=>{showSplash(false);say('讀取失敗：'+e.message)});
 })();
+
+/* 設定側選單：字體（只存在這台裝置） */
+{
+const fonts={iansui:'',serif:'"Noto Serif TC",serif',sans:'"Noto Sans TC",sans-serif'};
+const box=document.getElementById('setting');
+const useFont=k=>{
+  if(!Object.hasOwn(fonts,k))k='iansui';
+  if(fonts[k])document.documentElement.style.setProperty('--font',fonts[k]);
+  else document.documentElement.style.removeProperty('--font');
+  box.querySelector('input[value="'+k+'"]').checked=true;
+};
+let saved=null;try{saved=localStorage.getItem('font')}catch{}
+useFont(saved);
+box.addEventListener('change',e=>{useFont(e.target.value);try{localStorage.setItem('font',e.target.value)}catch{}});
+document.getElementById('gear').onclick=()=>box.showModal();
+document.getElementById('setclose').onclick=()=>box.close();
+box.addEventListener('click',e=>{if(e.target===box&&e.clientX<box.getBoundingClientRect().left)box.close()});
+}
