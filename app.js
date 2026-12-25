@@ -5,17 +5,17 @@ const say=t=>{$('msg').textContent=t;$('smsg').textContent=t};
 const CLIENT_ID='95204730293-4n3k42m4u1k89rs1nemg1s6bqjfidhif.apps.googleusercontent.com';
 const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files',DIR='application/vnd.google-apps.folder';
 let token=null,waiting=null,pending=0;
-try{const s=JSON.parse(sessionStorage.getItem('gt'));if(s&&s.exp>Date.now())token=s.v}catch{}
+try{const s=JSON.parse(localStorage.getItem('gt'));if(s&&s.exp>Date.now())token=s.v}catch{}
 function login(){
   return waiting||=new Promise(done=>{
-    const b=document.createElement('button');b.textContent='使用 Google 帳號登入';
+    const b=document.createElement('button');const hint=localStorage.getItem('hint');b.textContent=hint?'繼續使用':'使用 Google 帳號登入';
     b.style.cssText='position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:999;padding:14px 22px;font:inherit;border:0;border-radius:99px;background:var(--accent);color:#fff;box-shadow:0 4px 16px #0004;white-space:nowrap';
     b.onclick=()=>{
       if(!window.google?.accounts)return say('Google 登入元件尚未載入，請稍後再按');
-      google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,prompt:sessionStorage.getItem('pick')?'select_account':'',scope:'https://www.googleapis.com/auth/drive.file',
+      google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,...(hint&&{login_hint:hint}),prompt:sessionStorage.getItem('pick')?'select_account':'',scope:'https://www.googleapis.com/auth/drive.file',
         callback:r=>{
           if(!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,'https://www.googleapis.com/auth/drive.file'))return say('請同意雲端硬碟權限後再試');
-          token=r.access_token;try{sessionStorage.setItem('gt',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch{}
+          token=r.access_token;try{localStorage.setItem('gt',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch{}
           try{sessionStorage.removeItem('pick')}catch{}b.remove();waiting=null;say('');done();
         },error_callback:()=>say('登入沒有完成，請再按一次')}).requestAccessToken();
     };
@@ -73,7 +73,7 @@ function driveStore(){
   }
   async function load(){
     let files=[],page='';
-    do{const j=await(await api(`${API}?q=trashed%3Dfalse&pageSize=1000&fields=nextPageToken,files(id,name,parents,appProperties)${page&&'&pageToken='+encodeURIComponent(page)}`)).json();files.push(...j.files);page=j.nextPageToken}while(page);
+    do{const j=await(await api(`${API}?q=trashed%3Dfalse&pageSize=1000&fields=nextPageToken,files(id,name,parents,appProperties,createdTime)${page&&'&pageToken='+encodeURIComponent(page)}`)).json();files.push(...j.files);page=j.nextPageToken}while(page);
     const rf=files.find(f=>f.appProperties?.role==='root');
     if(rf?.name==='書'+'齋筆記')patch(rf.id,{name:'漢箋'}).catch(()=>{});
     root=rf?.id||await create({name:'漢箋',mimeType:DIR,appProperties:{role:'root'}});
@@ -86,10 +86,10 @@ function driveStore(){
         if(p.role==='pos'){const c=await text();posFile={id:f.id,content:c,dir};positions=JSON.parse(c||'{}');continue}
         const it=items[p.sid]||={},d=out[p.sid]||={},folder=JSON.parse(p.folder);
         if(folder!=null)d.folder=folder;
-        if(p.role==='dir'){it.dir={id:f.id,dir};Object.assign(d,{type:'folder',name:f.name});continue}
+        if(p.role==='dir'){it.dir={id:f.id,dir};Object.assign(d,{type:'folder',name:f.name,created:Date.parse(f.createdTime)});continue}
         const content=await text();it[p.role]={id:f.id,name:f.name,content,dir};
         Object.assign(d,{ext:p.ext,own:p.own==='1',updated:+p.updated});
-        if(p.role==='orig'){d.orig=content;d.title=f.name.replace(/\.[^.]*$/,'')}else d.md=content;
+        if(p.role==='orig'){d.created=Date.parse(f.createdTime);d.orig=content;d.title=f.name.replace(/\.[^.]*$/,'')}else d.md=content;
       }
     }));
     for(const[k,d]of Object.entries(out))if(d.type!=='folder'){if(d.orig==null)delete out[k];else d.md??=null}
@@ -389,7 +389,36 @@ function restore(id){
   if(!x||(!m.p&&!m.r))return sto(0);
   const b=x.getBoundingClientRect();sto(sy()+b.top-$('top').offsetHeight+m.r*b.height);
 }
+/* 開啟與閱讀時間：和閱讀位置存在一起，鍵名 s.代號 */
+const stat=id=>pos['s.'+id]||={open:0,sec:0,t:0};
+function saveStat(id,cloud){
+  const s=stat(id);s.t=Date.now();
+  try{localStorage.setItem('pos',JSON.stringify(pos))}catch{}
+  if(cloud&&col)write('pos_s.'+id,{type:'pos',...s});
+}
+let acted=Date.now();
+['pointerdown','keydown','scroll','touchmove','wheel'].forEach(e=>addEventListener(e,()=>acted=Date.now(),{passive:true,capture:true}));
+// 每 10 秒累計一次；畫面隱藏或 3 分鐘沒動作就不算
+setInterval(()=>{
+  if($('read').hidden||document.hidden||!notes[cur]||Date.now()-acted>180000)return;
+  const s=stat(cur);s.sec+=10;saveStat(cur,s.sec%60===0);
+},10000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&notes[cur]&&!$('read').hidden)saveStat(cur,true)});
+const when=t=>t?new Date(t).toLocaleString('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):'尚無紀錄';
+const span=s=>s<60?'不到 1 分鐘':(s>=3600?Math.floor(s/3600)+' 小時 ':'')+Math.floor(s%3600/60)+' 分鐘';
+const count=n=>parse(body(n)).filter(x=>!x.n&&x.c.trim()).length;
+function details(id,isDir){
+  const item=isDir?folders[id]:notes[id],docs=isDir?Object.keys(notes).filter(i=>inside(notes[i].folder,id)):[id];
+  const made=parseInt(id.slice(0,-4),36),sum=f=>docs.reduce((a,i)=>a+f(i),0);
+  return[...(isDir?[['文件數',docs.length+' 份']]:[]),
+    ['建立時間',when(item.created||(made>16e11&&made<=Date.now()?made:0))],
+    ['最後編輯時間',when(Math.max(0,...docs.map(i=>notes[i].updated||0)))],
+    ['上次開啟時間',when(pos['s.'+id]?.open)],
+    ['總閱讀時間',span(sum(i=>pos['s.'+i]?.sec||0))],
+    ['總文字量',sum(i=>count(notes[i])).toLocaleString('zh-TW')+' 字']];
+}
 function showDoc(id){
+  stat(id).open=Date.now();saveStat(id,true);acted=Date.now();
   if(id!==cur)$('buf').value='';stopEdit();
   if(panes[side].pos==null&&pos[id]?.p){
     const t=parse(body(notes[id]));let i=0,left=pos[id].p;
@@ -482,10 +511,12 @@ const el=(tag,text,f)=>{const x=document.createElement(tag);x.textContent=text;i
 function row(id,isDir){
   const item=isDir?folders[id]:notes[id],key=isDir?'name':'title';
   const line=el('div',''),more=el('div',''),sub=el('div','');line.className='line';more.className='row more';sub.className='row more';
-  const main=el('button',(isDir?'📁 ':'')+item[key],()=>{if(isDir){folder=id;opened=null;$('find').value='';list();slide($('items'))}else openNote(id)});main.className='item';
-  if(!isDir)main.append(el('small',new Date(item.updated).toLocaleDateString('zh-TW')));
+  const main=el('button',(isDir?'📁 ':'')+item[key],()=>{if(isDir){stat(id).open=Date.now();saveStat(id,true);folder=id;opened=null;$('find').value='';list();slide($('items'))}else openNote(id)});main.className='item';
+  const info=el('div','');info.className='info';
+  const fill=()=>{info.textContent='';details(id,isDir).forEach(([k,v])=>info.append(el('div',k+'：'+v)))};
+  if(opened===id)fill();
   more.hidden=sub.hidden=opened!==id;
-  const dots=el('button','⋯',()=>{opened=more.hidden?id:null;more.hidden=!more.hidden;sub.hidden=more.hidden;sub.textContent=''});dots.ariaLabel='更多操作';
+  const dots=el('button','⋯',()=>{opened=more.hidden?id:null;more.hidden=!more.hidden;sub.hidden=more.hidden;sub.textContent='';if(!more.hidden)fill()});dots.ariaLabel='更多操作';
   const store=()=>{write(id,item);list()};
   more.append(el('button','重新命名',()=>{
     const input=el('input','');input.value=item[key];input.ariaLabel='新名稱';
@@ -506,7 +537,7 @@ function row(id,isDir){
     }else delete notes[id];
     write(id,null);list();
   });
-  more.append(del);line.append(main,dots,more,sub);$('items').append(line);
+  more.append(del,info);line.append(main,dots,more,sub);$('items').append(line);
 }
 function list(){
   const here=home(),q=$('find').value.trim(),crumb=$('folders');crumb.textContent='';$('items').textContent='';
@@ -696,7 +727,7 @@ $('home').onclick=e=>{
 };
 $('logout').onclick=async()=>{
   loaded=false;say('儲存中…');await chain;
-  try{sessionStorage.removeItem('gt');sessionStorage.setItem('pick','1')}catch{}
+  try{localStorage.removeItem('gt');localStorage.removeItem('hint');sessionStorage.setItem('pick','1')}catch{}
   location.reload();
 };
 $('fopen').textContent='尋';$('fopen').className='mini';$('fopen').title='尋找';$('fopen').setAttribute('aria-label','尋找');
@@ -876,6 +907,7 @@ const LOCKED=['new','up','fadd','upicon','upbg','reset'];
   say('載入中…');
   dl={save:async({filename,data})=>{const u=URL.createObjectURL(new Blob([data],{type:'text/plain;charset=utf-8'})),l=document.createElement('a');l.href=u;l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(u),9000)}};
   col=driveStore();
+  api(API.replace(/files$/,'about')+'?fields=user(emailAddress)').then(r=>r.json()).then(j=>{if(token&&j.user?.emailAddress)localStorage.setItem('hint',j.user.emailAddress)}).catch(()=>{});
     col.onSnapshot(s=>{
       const next={},dirs={};s.docs.forEach(d=>{const v={...d.data()};if(v.type==='pos'){const k=d.id.slice(4);if(!pos[k]||v.t>pos[k].t)pos[k]=v}else if(v.type==='folder')dirs[d.id]=v;else next[d.id]=upgrade(v)});folders=dirs;
       const changed=cur&&next[cur]&&notes[cur]&&body(next[cur])!==body(notes[cur]);

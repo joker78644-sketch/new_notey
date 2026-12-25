@@ -123,3 +123,4 @@ body.split #msg{position:fixed;top:.2rem;left:50%;transform:translateX(-50%);z-i
 @font-face{font-family:"HanjianExt";src:url(hz-2c000.woff2) format("woff2");unicode-range:U+2C000-2CFFF;font-display:swap}
 @font-face{font-family:"HanjianExt";src:url(hz-2d000.woff2) format("woff2");unicode-range:U+2D000-2DFFF;font-display:swap}
 @font-face{font-family:"HanjianExt";src:url(hz-2e000.woff2) format("woff2");unicode-range:U+2E000-2EFFF;font-display:swap}
+.more .info{flex-basis:100%;color:var(--mute);font-size:.9rem;line-height:1.7}
