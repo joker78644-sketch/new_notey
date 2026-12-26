@@ -397,11 +397,11 @@ function saveStat(id,cloud){
   if(cloud&&col)write('pos_s.'+id,{type:'pos',...s});
 }
 let acted=Date.now();
-['pointerdown','keydown','scroll','touchmove','wheel'].forEach(e=>addEventListener(e,()=>acted=Date.now(),{passive:true,capture:true}));
+['pointerdown','keydown','input','scroll','touchmove','wheel'].forEach(e=>addEventListener(e,()=>acted=Date.now(),{passive:true,capture:true}));
 // 每 10 秒累計一次；畫面隱藏或 3 分鐘沒動作就不算
 setInterval(()=>{
   if($('read').hidden||document.hidden||!notes[cur]||Date.now()-acted>180000)return;
-  const s=stat(cur);s.sec+=10;saveStat(cur,s.sec%60===0);
+  const s=stat(cur);s.sec+=10;if(edit)s.esec=(s.esec||0)+10;saveStat(cur,s.sec%60===0);
 },10000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&notes[cur]&&!$('read').hidden)saveStat(cur,true)});
 const when=t=>t?new Date(t).toLocaleString('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):'尚無紀錄';
@@ -426,7 +426,7 @@ function showDoc(id){
     panes[side].pos=i;
   }
   cur=panes[side].id=id;note=null;$('nbar').hidden=true;$('bar').hidden=false;closeFind();
-  view('read');render();drawFiles(id);restore(id);slide($('text'),way);slide($('name'),way);way=1;
+  view('read');showStats(false);render();drawFiles(id);restore(id);slide($('text'),way);slide($('name'),way);way=1;
 }
 function openNote(id){side=0;panes=[{},{}];showDoc(id)}
 function picker(){
@@ -610,6 +610,7 @@ function placeCaret(pos){
   getSelection().collapse(box,box.childNodes.length-1);
 }
 function setEdit(on){
+  if(on)showStats(false);
   edit=on;$('read').classList.toggle('typing',on&&touchUI);$('text').classList.toggle('editing',on);
   if(on)$('name').contentEditable='plaintext-only';else $('name').removeAttribute('contenteditable');
   if(on&&touchUI)$('text').contentEditable='plaintext-only';else $('text').removeAttribute('contenteditable');
@@ -645,6 +646,14 @@ $('read').addEventListener('click',e=>{
 },true);
 $('back').onclick=()=>{if(duo){if(side){panes[1]={};return activate(0)}setSplit(false)}if(side)return picker();cur=null;view('list',-1);list()};
 $('find').oninput=list;
+// 統計：字數與標點分開計算，含夾注，不含箋注
+function showStats(on){
+  $('sbox').hidden=!on;$('sbtn').setAttribute('aria-expanded',on);if(!on)return;
+  const ch=parse(body(notes[cur])).filter(x=>!x.n&&x.c.trim()),p=ch.filter(x=>/[\p{P}～]/u.test(x.c)).length,e=stat(cur).esec||0,num=n=>n.toLocaleString('zh-TW');
+  $('sbox').innerText=`字數：${num(ch.length-p)} 字\n標點符號：${num(p)} 個\n累計編輯時間：${e?span(e):'尚無紀錄'}\n最後編輯時間：${when(notes[cur].updated)}`;
+}
+$('sbtn').onclick=()=>{const on=$('sbox').hidden;closeFind();showStats(on)};
+$('fopen').addEventListener('click',()=>showStats(false));
 $('up').onchange=async e=>{
   for(const f of e.target.files){
     const buf=await f.arrayBuffer();let text;

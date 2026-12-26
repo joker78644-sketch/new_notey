@@ -9,7 +9,7 @@
 <link id="touch" rel="apple-touch-icon" href="icon.png">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <link href="https://fonts.googleapis.com/css2?family=Iansui&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6"></head><body>
+<link rel="stylesheet" href="style.css?v=7"></head><body>
 <div id="splash">
 <div id="halo" aria-hidden="true"><i style="--x:28%;--c:#8b3ff0;--d:-1s;--y:55vh"></i><i style="--x:72%;--c:#ff4f9a;--d:-4s;--y:25vh"></i><i style="--x:48%;--c:#ffae2b;--d:-7s;--y:5vh"></i></div>
 <div id="tile"><img id="logo" src="logo.png" alt="漢箋圖示"></div>
@@ -41,8 +41,9 @@
 </dialog>
 </section>
 <section id="read" hidden>
-<header id="top"><div class="row"><button id="back" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><button id="toggle"></button><button id="tn">隱藏筆記</button><button id="fopen">尋找</button><button class="skin" aria-label="切換風格" title="切換風格">◐</button></div>
+<header id="top"><div class="row"><button id="back" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><button id="toggle"></button><button id="tn">隱藏筆記</button><button id="fopen">尋找</button><button id="sbtn" aria-expanded="false">統計</button><button class="skin" aria-label="切換風格" title="切換風格">◐</button></div>
 <h1 id="name"></h1>
+<div id="sbox" role="status" hidden></div>
 <div id="fbox" hidden>
 <div class="row"><input id="fq" placeholder="尋找文字或標點" aria-label="尋找"><button id="fgo">尋找</button><button id="fprev">上一個</button><button id="fnext">下一個</button></div>
 <div class="row"><input id="fr" placeholder="替換成（留空即刪去）" aria-label="替換成"><button id="rone">替換這個</button><button id="rall">全部替換</button><button id="undo" hidden>復原替換</button><button id="fclose">關閉</button></div>
@@ -59,4 +60,4 @@
 <div id="themes" hidden><button data-t="light">白天</button><button data-t="dark">夜晚</button><button data-t="paper">宣紙</button><button data-t="green">青瓷</button></div>
 <div id="side" hidden><nav id="drawer" aria-label="同資料夾文件"></nav><button id="ham" aria-label="同資料夾文件" title="同資料夾文件">☰</button></div>
 </main>
-<script src="app.js?v=4"></script><script src="ocr.js?v=2"></script></body></html>
+<script src="app.js?v=5"></script><script src="ocr.js?v=2"></script></body></html>
