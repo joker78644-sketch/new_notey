@@ -159,7 +159,7 @@ function render(){
   const ch=parse(body(n)),box=$('text'),live=liveIds();box.textContent='';sel=null;
   find(ch,fq).forEach((m,x)=>m.forEach(i=>ch[i].f=x===fi?2:1));
   let i=0;
-  if(edit&&touchUI){flat(ch,box,live);return}
+  if(edit&&direct()){flat(ch,box,live);return}
   const at=note?note.pos:Math.min(panes[side].pos||0,ch.length);
   while(i<=ch.length){
     let e=i;while(e<ch.length&&ch[e].c!=='\n')e++;
@@ -222,7 +222,7 @@ function setTag(t){
 // 點一下原文，游標就移到那裡
 $('text').onclick=e=>{
   const lk=getSelection().isCollapsed&&e.target.closest('.lk');if(lk)showLinks(lk.dataset.l);
-  if(note||(edit&&touchUI)||!getSelection().isCollapsed)return;
+  if(note||(edit&&direct())||!getSelection().isCollapsed)return;
   let pos;
   const q=e.target.closest('.n');
   if(q)pos=+q.dataset.at;
@@ -448,11 +448,11 @@ function flip(to){
   showDoc(pane.id);if(pane.y!=null)sto(pane.y);
 }
 addEventListener('keydown',e=>{
-  if(($('read').hidden&&$('pick').hidden)||note||e.altKey||e.ctrlKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable]'))return;
+  if(($('read').hidden&&$('pick').hidden)||note||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable]'))return;
   const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;
   if(!d)return;
-  if(e.shiftKey){e.preventDefault();wide()?step(d):flip(d>0?1:0)}
-  else if(!$('read').hidden){e.preventDefault();moveCaret(d)}
+  if(e.ctrlKey){e.preventDefault();wide()?step(d):flip(d>0?1:0)}
+  else if(!e.shiftKey&&!$('read').hidden){e.preventDefault();moveCaret(d)}
 });
 // 游標每按一次移一格，略過隱藏內容與 md 行首記號
 function moveCaret(d){
@@ -555,7 +555,8 @@ $('new').onclick=()=>{
 
 // 原頁編輯：手機直接打字；電腦在下方暫存框打字，按「輸入」貼上
 const touchUI=matchMedia('(pointer: coarse)').matches;
-let edit=false,saveT=null;
+let edit=false,saveT=null,novel=false;
+const direct=()=>touchUI||novel;
 // 自建檔：純文字存 txt，有螢光筆或筆記才另存 md；上傳檔：原檔不動
 function saveText(id,raw){
   const n=notes[id];if(!n||raw===serialize(parse(body(n))))return;
@@ -577,9 +578,10 @@ function readDom(){
 }
 function sync(){
   clearTimeout(saveT);if(!edit||!notes[cur])return;
-  if(touchUI)saveText(cur,serialize(readDom()));
+  if(direct())saveText(cur,serialize(readDom()));
   const t=$('name').innerText.trim()||'未命名';
   if(t!==notes[cur].title){notes[cur].title=t;put(cur)}
+  freshStats();
 }
 const later=()=>{clearTimeout(saveT);saveT=setTimeout(sync,800)};
 $('text').addEventListener('input',later);$('name').addEventListener('input',later);
@@ -611,17 +613,17 @@ function placeCaret(pos){
 }
 function setEdit(on){
   if(on&&touchUI)showStats(false);
-  edit=on;$('read').classList.toggle('typing',on&&touchUI);$('text').classList.toggle('editing',on);
+  edit=on;$('read').classList.toggle('typing',on&&direct());$('text').classList.toggle('editing',on);
   if(on)$('name').contentEditable='plaintext-only';else $('name').removeAttribute('contenteditable');
-  if(on&&touchUI)$('text').contentEditable='plaintext-only';else $('text').removeAttribute('contenteditable');
-  $('compose').hidden=!on||touchUI;ebtn.className=on?'on':'';
+  if(on&&direct())$('text').contentEditable='plaintext-only';else $('text').removeAttribute('contenteditable');
+  $('compose').hidden=!on||direct();ebtn.className=on&&!novel?'on':'';$('nvbtn').classList.toggle('on',on&&novel);
 }
 function startEdit(){
   finishNote(true);closeFind();const y=sy(),pos=panes[side].pos||0;
   setEdit(true);render();sto(y);
-  if(touchUI)placeCaret(pos);else $('buf').focus();
+  if(direct())placeCaret(pos);else $('buf').focus();
 }
-function stopEdit(){if(!edit)return;sync();setEdit(false);getSelection().removeAllRanges();render()}
+function stopEdit(){if(!edit)return;sync();if(novel)panes[side].pos=domPos();setEdit(false);novel=false;getSelection().removeAllRanges();render()}
 function insertBuf(){
   const v=$('buf').value;if(!v)return;
   const ch=parse(body(notes[cur]));
@@ -634,7 +636,7 @@ function insertBuf(){
 }
 // 電腦編輯時，在暫存框外按 Backspace／Delete 刪字
 addEventListener('keydown',e=>{
-  if(!edit||touchUI||note||$('read').hidden||!['Backspace','Delete'].includes(e.key)||e.target.closest?.('input,textarea,[contenteditable]'))return;
+  if(!edit||direct()||note||$('read').hidden||!['Backspace','Delete'].includes(e.key)||e.target.closest?.('input,textarea,[contenteditable]'))return;
   e.preventDefault();
   const ch=parse(body(notes[cur]));let p=Math.min(panes[side].pos||0,ch.length),len=1;
   if(sel){p=sel[0];len=sel[1]-sel[0]}else if(e.key==='Backspace'){if(!p)return;p--}
@@ -642,7 +644,7 @@ addEventListener('keydown',e=>{
 });
 $('read').addEventListener('click',e=>{
   const b=e.target.closest('button');
-  if(edit&&b&&b.id!=='ebtn'&&!b.classList.contains('eb')&&!b.closest('#compose')&&(touchUI||b.id==='back'))stopEdit();
+  if(edit&&b&&b.id!=='ebtn'&&b.id!=='nvbtn'&&!(!touchUI&&(b.id==='sbtn'||b.classList.contains('skin')))&&!b.classList.contains('eb')&&!b.closest('#compose')&&(direct()||b.id==='back'))stopEdit();
 },true);
 $('back').onclick=()=>{if(duo){if(side){panes[1]={};return activate(0)}setSplit(false)}if(side)return picker();cur=null;view('list',-1);list()};
 $('find').oninput=list;
@@ -651,12 +653,14 @@ function showStats(on){
   $('sbox').hidden=!on;$('sbtn').setAttribute('aria-expanded',on);if(!on)return;
   const all=parse(body(notes[cur])),e=stat(cur).esec||0,num=n=>n.toLocaleString('zh-TW');
   const tally=a=>{const c=a.filter(x=>!x.n&&x.c.trim()),p=c.filter(x=>/[\p{P}～]/u.test(x.c)).length;return[c.length-p,p]};
-  const[w,p]=tally(all),pickd=sel&&!getSelection().isCollapsed?tally(all.slice(...sel)):null;
+  const[w,p]=tally(all),s=getSelection(),pickd=s.isCollapsed?null:edit&&direct()?($('text').contains(s.anchorNode)?tally(Array.from(s.toString(),c=>({c}))):null):sel?tally(all.slice(...sel)):null;
   $('sbox').innerText=(pickd?`反白字數：${num(pickd[0])} 字\n反白標點：${num(pickd[1])} 個\n\n`:'')+`字數：${num(w)} 字\n標點符號：${num(p)} 個\n累計編輯時間：${e?span(e):'尚無紀錄'}\n最後編輯時間：${when(notes[cur].updated)}`;
 }
 $('sbtn').onclick=()=>{const on=$('sbox').hidden;if(touchUI)closeFind();showStats(on)};
 $('fopen').addEventListener('click',()=>{if(touchUI)showStats(false)});
 if(!touchUI)$('sbox').classList.add('side');
+$('nvbtn').hidden=touchUI;
+$('nvbtn').onclick=()=>{const on=!novel;stopEdit();if(on){novel=true;startEdit()}};
 // 反白、內容變動、計時後更新已打開的統計
 const freshStats=()=>{if(!$('sbox').hidden&&!$('read').hidden&&notes[cur])showStats(true)};
 document.addEventListener('selectionchange',freshStats);
@@ -764,7 +768,7 @@ function domPos(){
 }
 const blank=(c,l)=>({c,a:false,h:0,l,n:null});
 function editAt(f){
-  const typing=edit&&touchUI,ch=typing?readDom():parse(body(notes[cur]));
+  const typing=edit&&direct(),ch=typing?readDom():parse(body(notes[cur]));
   const p=f(ch,Math.min(typing?domPos():sel?sel[1]:panes[side].pos||0,ch.length));
   panes[side].pos=p;sel=null;getSelection().removeAllRanges();saveText(cur,serialize(ch));say('');render();if(typing)placeCaret(p);
 }
@@ -778,7 +782,7 @@ const indent=()=>editAt((ch,p)=>{
   ch.splice(i,0,blank('　',common(ch[i-1],ch[i])));return p>=i?p+1:p;
 });
 $('text').addEventListener('beforeinput',e=>{
-  if(!edit||!touchUI||!['insertParagraph','insertLineBreak'].includes(e.inputType))return;
+  if(!edit||!direct()||!['insertParagraph','insertLineBreak'].includes(e.inputType))return;
   const k=lineInfo(readDom(),domPos())[1];
   if(k){e.preventDefault();document.execCommand('insertText',false,'\n'+'　'.repeat(k));later()}
 });
