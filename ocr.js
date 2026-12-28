@@ -40,7 +40,7 @@ async function gocr(c){
 }
 
 open.onclick=()=>{
-  let files=[],img=null,box=null,stop=false,worker=null,busy=false;
+  let files=[],img=null,box=null,boxes=[],stop=false,worker=null,busy=false;
   const d=el('dialog','');d.id='ocrbox';
   const add=(...a)=>(d.append(...a),a[0]);
   add(el('h2','圖譯'));
@@ -57,7 +57,7 @@ open.onclick=()=>{
   sample.ariaLabel='示範頁';dir.ariaLabel='排版方向';name.ariaLabel='文件名稱';name.placeholder='文件名稱（例如書名）';
   for(const[v,t]of[['chi_tra_vert','直排（由右到左）'],['chi_tra','橫排']]){const o=el('option',t);o.value=v;dir.append(o)}
   const go=el('button','開始轉錄');
-  setup.append(el('p','第二步：在示範頁上用手指（或滑鼠）斜向拖出一個框，只框住內文。頁碼、頁首、頁尾留在框外。其他照片會照同樣位置裁切，請盡量用同樣的角度和距離拍攝。'),sample,cv,engine,note,dir,name,go);
+  setup.append(el('p','第二步：在示範頁上用手指（或滑鼠）斜向拖出一個框，只框住內文。頁碼、頁首、頁尾留在框外。多張照片時，請用下面的選單切換，逐張檢查紅框；切到字就在那一張重新框。沒有重框的照片會沿用前一張的框。'),sample,cv,engine,note,dir,name,go);
   explain();
   const close=add(el('button','取消',()=>{
     if(busy&&close.textContent!=='確定放棄')return close.textContent='確定放棄';
@@ -67,6 +67,8 @@ open.onclick=()=>{
   d.oncancel=e=>{if(busy)e.preventDefault()};
 
   const bitmap=f=>createImageBitmap(f).catch(()=>{throw new Error('無法讀取「'+f.name+'」，請改用 JPG 或 PNG')});
+  // 某張照片沒有自己框過，就沿用前面最近一張的框；前面都沒有，用第一個框過的
+  const boxFor=i=>{for(let n=i;n>=0;n--)if(boxes[n])return boxes[n];return boxes.find(Boolean)||null};
   function draw(){
     const g=cv.getContext('2d');g.drawImage(img,0,0,cv.width,cv.height);
     if(!box)return;
@@ -77,19 +79,19 @@ open.onclick=()=>{
   async function show(){
     try{
       img?.close();img=await bitmap(files[sample.value]);
-      cv.width=Math.min(1000,img.width);cv.height=Math.round(img.height*cv.width/img.width);draw();
+      cv.width=Math.min(1000,img.width);cv.height=Math.round(img.height*cv.width/img.width);box=boxFor(+sample.value);draw();
     }catch(e){msg.textContent=e.message}
   }
   let start=null;
   const at=e=>{const r=cv.getBoundingClientRect(),n=v=>Math.min(1,Math.max(0,v));return[n((e.clientX-r.left)/r.width),n((e.clientY-r.top)/r.height)]};
   cv.onpointerdown=e=>{start=at(e);cv.setPointerCapture(e.pointerId)};
-  cv.onpointermove=e=>{if(!start)return;const p=at(e);box=[Math.min(p[0],start[0]),Math.min(p[1],start[1]),Math.abs(p[0]-start[0]),Math.abs(p[1]-start[1])];draw()};
+  cv.onpointermove=e=>{if(!start)return;const p=at(e);box=[Math.min(p[0],start[0]),Math.min(p[1],start[1]),Math.abs(p[0]-start[0]),Math.abs(p[1]-start[1])];boxes[sample.value]=box;draw()};
   cv.onpointerup=cv.onpointercancel=()=>start=null;
   input.onchange=()=>{
     files=[...input.files].sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true}));
     if(!files.length)return;
     sample.textContent='';files.forEach((f,i)=>{const o=el('option','示範頁：第 '+(i+1)+' 張');o.value=i;sample.append(o)});
-    box=null;setup.hidden=false;msg.textContent='已選 '+files.length+' 張，會依檔名順序轉錄。';show();
+    box=null;boxes=[];setup.hidden=false;msg.textContent='已選 '+files.length+' 張，會依檔名順序轉錄。';show();
   };
   sample.onchange=show;
 
@@ -129,7 +131,8 @@ open.onclick=()=>{
 
   go.onclick=async()=>{
     skip=false;
-    if(!box||box[2]<.05||box[3]<.05)return msg.textContent='請先在示範頁上框出內文範圍';
+    const crops=files.map((_,i)=>boxFor(i)),bad=crops.findIndex(r=>!r||r[2]<.05||r[3]<.05);
+    if(bad>=0)return msg.textContent='請在第 '+(bad+1)+' 張上框出內文範圍';
     const cloud=engine.value==='google';
     busy=true;setup.hidden=pick.hidden=true;
     const pages=[];
@@ -142,7 +145,7 @@ open.onclick=()=>{
       }
       for(let i=0;i<files.length&&!stop;i++){
         msg.textContent=`轉錄中：第 ${i+1} 張，共 ${files.length} 張。請不要關閉畫面。`;
-        const b=await bitmap(files[i]),c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,(cloud?2600:2200)/Math.max(sw,sh));
+        const b=await bitmap(files[i]),box=crops[i],c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,(cloud?2600:2200)/Math.max(sw,sh));
         c.width=Math.round(sw*k);c.height=Math.round(sh*k);
         c.getContext('2d').drawImage(b,box[0]*b.width,box[1]*b.height,sw,sh,0,0,c.width,c.height);b.close();
         if(cloud)pages.push(tidyText(await gocr(c)));
