@@ -27,7 +27,10 @@ async function gocr(c){
   do{img=await new Promise(ok=>c.toBlob(ok,'image/jpeg',q));q-=.1}while(img.size>2e6&&q>.5);
   const x='sz'+Math.random().toString(36).slice(2),meta={name:'漢箋圖譯暫存（可刪除）',mimeType:'application/vnd.google-apps.document'};
   const body=new Blob([`--${x}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${x}\r\nContent-Type: image/jpeg\r\n\r\n`,img,`\r\n--${x}--`]);
-  const{id}=await(await api(UP+'?uploadType=multipart&ocrLanguage=zh-TW&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+x},body})).json();
+  // 語言提示只收兩碼；若仍被拒（400），就不帶提示再傳一次
+  const send=q=>api(UP+'?uploadType=multipart&fields=id'+q,{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+x},body});
+  const res=await send('&ocrLanguage=zh').catch(e=>{if(!e.message.startsWith('400'))throw e;return send('')}).catch(e=>{throw new Error('上傳照片時 '+e.message)});
+  const{id}=await res.json();
   try{
     const t=await(await api(`${API}/${id}/export?mimeType=text/plain`)).text();
     return t.replace(/\uFEFF/g,'').replace(/\r/g,'').replace(/^_{5,}$/gm,'');
