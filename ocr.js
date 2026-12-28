@@ -1,4 +1,6 @@
-/* 圖譯：拍下的書頁轉成 txt。照片只在這台裝置處理，不上傳、不儲存 */
+/* 圖譯：拍下的書頁轉成 txt。
+   預設用 Google 雲端硬碟的文字辨識（照片暫存到使用者自己的雲端硬碟，辨識後立即永久刪除）；
+   另可選「只在裝置上辨識」（Tesseract，照片不上傳，準確度較差） */
 {
 const LIB='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 const SURE=92; // 把握度低於此值就詢問
@@ -19,20 +21,41 @@ const tidyText=t=>t.split(/\n\s*\n/).map(p=>p.trim()
   .replace(new RegExp(`(${C})([,;:?!()])`,'g'),(_,a,b)=>a+full[b])
   .replace(/\{\{|\}\}|==/g,'')).filter(Boolean).join('\n');
 
+// 上傳成 Google 文件即會自動辨識；取回純文字後刪除暫存檔
+async function gocr(c){
+  let q=.92,img;
+  do{img=await new Promise(ok=>c.toBlob(ok,'image/jpeg',q));q-=.1}while(img.size>2e6&&q>.5);
+  const x='sz'+Math.random().toString(36).slice(2),meta={name:'漢箋圖譯暫存（可刪除）',mimeType:'application/vnd.google-apps.document'};
+  const body=new Blob([`--${x}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${x}\r\nContent-Type: image/jpeg\r\n\r\n`,img,`\r\n--${x}--`]);
+  const{id}=await(await api(UP+'?uploadType=multipart&ocrLanguage=zh-TW&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+x},body})).json();
+  try{
+    const t=await(await api(`${API}/${id}/export?mimeType=text/plain`)).text();
+    return t.replace(/\uFEFF/g,'').replace(/\r/g,'').replace(/^_{5,}$/gm,'');
+  }finally{
+    await api(`${API}/${id}`,{method:'DELETE'}).catch(()=>alert('暫存檔沒有刪除成功，請到雲端硬碟刪除「漢箋圖譯暫存」'));
+  }
+}
+
 open.onclick=()=>{
   let files=[],img=null,box=null,stop=false,worker=null,busy=false;
   const d=el('dialog','');d.id='ocrbox';
   const add=(...a)=>(d.append(...a),a[0]);
   add(el('h2','圖譯'));
-  const msg=add(el('p','第一步：選擇書頁照片（可一次選很多張）。照片不會上傳或儲存。'));
+  const msg=add(el('p','第一步：選擇書頁照片（可一次選很多張）。'));
   const pick=el('label','選擇照片');pick.className='btn';
   const input=el('input','');input.type='file';input.accept='image/*';input.multiple=true;input.hidden=true;pick.append(input);add(pick);
   const setup=add(el('div',''));setup.hidden=true;
-  const sample=el('select',''),cv=el('canvas',''),dir=el('select',''),name=el('input','');
+  const sample=el('select',''),cv=el('canvas',''),dir=el('select',''),name=el('input',''),engine=el('select','');
+  engine.ariaLabel='辨識方式';
+  for(const[v,t]of[['google','Google 辨識（建議，較準）'],['local','只在裝置上辨識（較不準）']]){const o=el('option',t);o.value=v;engine.append(o)}
+  const note=el('p','');
+  const explain=()=>{const g=engine.value==='google';dir.hidden=g;note.textContent=g?'照片框選的部分會暫存到你自己的 Google 雲端硬碟，辨識完立即永久刪除。直排、橫排會自動判斷。':'照片不會上傳。請選擇排版方向。'};
+  engine.onchange=explain;
   sample.ariaLabel='示範頁';dir.ariaLabel='排版方向';name.ariaLabel='文件名稱';name.placeholder='文件名稱（例如書名）';
   for(const[v,t]of[['chi_tra_vert','直排（由右到左）'],['chi_tra','橫排']]){const o=el('option',t);o.value=v;dir.append(o)}
   const go=el('button','開始轉錄');
-  setup.append(el('p','第二步：在示範頁上用手指（或滑鼠）斜向拖出一個框，只框住內文。頁碼、頁首、頁尾留在框外。其他照片會照同樣位置裁切，請盡量用同樣的角度和距離拍攝。'),sample,cv,dir,name,go);
+  setup.append(el('p','第二步：在示範頁上用手指（或滑鼠）斜向拖出一個框，只框住內文。頁碼、頁首、頁尾留在框外。其他照片會照同樣位置裁切，請盡量用同樣的角度和距離拍攝。'),sample,cv,engine,note,dir,name,go);
+  explain();
   const close=add(el('button','取消',()=>{
     if(busy&&close.textContent!=='確定放棄')return close.textContent='確定放棄';
     d.close();
@@ -104,20 +127,23 @@ open.onclick=()=>{
   go.onclick=async()=>{
     skip=false;
     if(!box||box[2]<.05||box[3]<.05)return msg.textContent='請先在示範頁上框出內文範圍';
+    const cloud=engine.value==='google';
     busy=true;setup.hidden=pick.hidden=true;
     const pages=[];
     try{
-      msg.textContent='準備辨識元件中（第一次需要下載，請稍候）…';
-      await load();
-      worker=await Tesseract.createWorker(dir.value);
-      if(dir.value==='chi_tra_vert')await worker.setParameters({tessedit_pageseg_mode:'5'});
+      if(!cloud){
+        msg.textContent='準備辨識元件中（第一次需要下載，請稍候）…';
+        await load();
+        worker=await Tesseract.createWorker(dir.value);
+        if(dir.value==='chi_tra_vert')await worker.setParameters({tessedit_pageseg_mode:'5'});
+      }
       for(let i=0;i<files.length&&!stop;i++){
         msg.textContent=`轉錄中：第 ${i+1} 張，共 ${files.length} 張。請不要關閉畫面。`;
-        const b=await bitmap(files[i]),c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,2200/Math.max(sw,sh));
+        const b=await bitmap(files[i]),c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,(cloud?2600:2200)/Math.max(sw,sh));
         c.width=Math.round(sw*k);c.height=Math.round(sh*k);
         c.getContext('2d').drawImage(b,box[0]*b.width,box[1]*b.height,sw,sh,0,0,c.width,c.height);b.close();
-        const{data}=await worker.recognize(c);
-        pages.push(tidyText(await review(c,data,i+1)));
+        if(cloud)pages.push(tidyText(await gocr(c)));
+        else{const{data}=await worker.recognize(c);pages.push(tidyText(await review(c,data,i+1)))}
         c.width=c.height=0;
       }
       if(stop)return;
