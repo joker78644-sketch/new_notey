@@ -22,17 +22,20 @@ const tidyText=t=>t.split(/\n\s*\n/).map(p=>p.trim()
   .replace(/\{\{|\}\}|==/g,'')).filter(Boolean).join('\n');
 
 // 上傳成 Google 文件即會自動辨識；取回純文字後刪除暫存檔
-async function gocr(c){
+async function gocr(c,step){
   let q=.92,img;
   do{img=await new Promise(ok=>c.toBlob(ok,'image/jpeg',q));q-=.1}while(img.size>2e6&&q>.5);
   const x='sz'+Math.random().toString(36).slice(2),meta={name:'漢箋圖譯暫存（可刪除）',mimeType:'application/vnd.google-apps.document'};
   const body=new Blob([`--${x}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${x}\r\nContent-Type: image/jpeg\r\n\r\n`,img,`\r\n--${x}--`]);
   // 語言提示只收兩碼；若仍被拒（400），就不帶提示再傳一次
   const send=q=>api(UP+'?uploadType=multipart&fields=id'+q,{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+x},body});
+  step(.1,.7); // 壓縮完成，開始上傳與辨識
   const res=await send('&ocrLanguage=zh').catch(e=>{if(!e.message.startsWith('400'))throw e;return send('')}).catch(e=>{throw new Error('上傳照片時 '+e.message)});
   const{id}=await res.json();
+  step(.75,.9); // 取回文字
   try{
     const t=await(await api(`${API}/${id}/export?mimeType=text/plain`)).text();
+    step(.92,.98); // 刪除暫存檔
     return t.replace(/\uFEFF/g,'').replace(/\r/g,'').replace(/^_{5,}$/gm,'');
   }finally{
     await api(`${API}/${id}`,{method:'DELETE'}).catch(()=>alert('暫存檔沒有刪除成功，請到雲端硬碟刪除「漢箋圖譯暫存」'));
@@ -59,11 +62,17 @@ open.onclick=()=>{
   const go=el('button','開始轉錄');
   setup.append(el('p','第二步：在示範頁上用手指（或滑鼠）斜向拖出一個框，只框住內文。頁碼、頁首、頁尾留在框外。多張照片時，請用下面的選單切換，逐張檢查紅框；切到字就在那一張重新框。沒有重框的照片會沿用前一張的框。'),sample,cv,engine,note,dir,name,go);
   explain();
+  // 進度條：at 是已完成的比例，to 是等待中最多慢慢前進到哪裡（皆為 0～1）
+  const prog=add(el('div',''));prog.id='ocrprog';prog.hidden=true;
+  const bar=el('progress',''),pct=el('span','');bar.max=100;bar.ariaLabel='轉錄進度';prog.append(bar,pct);
+  let now=0,cap=0,timer=0;
+  const paint=()=>{bar.value=Math.floor(now);pct.textContent=Math.floor(now)+'%'};
+  const move=(at,to=at)=>{now=Math.max(now,at*100);cap=to*100;paint()};
   const close=add(el('button','取消',()=>{
     if(busy&&close.textContent!=='確定放棄')return close.textContent='確定放棄';
     d.close();
   }));
-  d.onclose=()=>{stop=true;worker?.terminate();d.remove()};
+  d.onclose=()=>{stop=true;clearInterval(timer);worker?.terminate();d.remove()};
   d.oncancel=e=>{if(busy)e.preventDefault()};
 
   const bitmap=f=>createImageBitmap(f).catch(()=>{throw new Error('無法讀取「'+f.name+'」，請改用 JPG 或 PNG')});
@@ -136,21 +145,27 @@ open.onclick=()=>{
     const cloud=engine.value==='google';
     busy=true;setup.hidden=pick.hidden=true;
     const pages=[];
+    now=cap=0;paint();prog.hidden=false;
+    timer=setInterval(()=>{if(cap>now){now+=(cap-now)*.03;paint()}},300);
+    let page=0;
+    const step=(at,to)=>move((page+at)/files.length,to===undefined?undefined:(page+to)/files.length);
     try{
       if(!cloud){
         msg.textContent='準備辨識元件中（第一次需要下載，請稍候）…';
         await load();
-        worker=await Tesseract.createWorker(dir.value);
+        worker=await Tesseract.createWorker(dir.value,1,{logger:m=>{if(m.status==='recognizing text')step(m.progress*.98)}});
         if(dir.value==='chi_tra_vert')await worker.setParameters({tessedit_pageseg_mode:'5'});
       }
       for(let i=0;i<files.length&&!stop;i++){
+        page=i;step(0);
         msg.textContent=`轉錄中：第 ${i+1} 張，共 ${files.length} 張。請不要關閉畫面。`;
         const b=await bitmap(files[i]),box=crops[i],c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,(cloud?2600:2200)/Math.max(sw,sh));
         c.width=Math.round(sw*k);c.height=Math.round(sh*k);
         c.getContext('2d').drawImage(b,box[0]*b.width,box[1]*b.height,sw,sh,0,0,c.width,c.height);b.close();
-        if(cloud)pages.push(tidyText(await gocr(c)));
+        if(cloud)pages.push(tidyText(await gocr(c,step)));
         else{const{data}=await worker.recognize(c);pages.push(tidyText(await review(c,data,i+1)))}
         c.width=c.height=0;
+        step(1);
       }
       if(stop)return;
       const text=pages.filter(Boolean).join('\n');
@@ -160,7 +175,7 @@ open.onclick=()=>{
     }catch(e){
       if(stop)return;
       msg.textContent='轉錄失敗：'+(e.message||e);setup.hidden=pick.hidden=false;
-    }finally{busy=false;close.textContent='取消';worker?.terminate();worker=null}
+    }finally{clearInterval(timer);prog.hidden=true;busy=false;close.textContent='取消';worker?.terminate();worker=null}
   };
   document.body.append(d);d.showModal();
 };

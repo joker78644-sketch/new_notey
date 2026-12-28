@@ -135,4 +135,8 @@ body.split #msg{position:fixed;top:.2rem;left:50%;transform:translateX(-50%);z-i
 #ocrask{width:min(88vw,380px);max-height:90vh;overflow:auto;background:var(--card);color:inherit;border:2px solid var(--accent);border-radius:12px}
 #ocrask canvas{max-height:35vh}
 #ocrask input{font-size:1.6rem;width:5rem;margin-bottom:.6rem}
+#ocrprog{display:flex;align-items:center;gap:.6rem;margin:0 0 1rem}
+#ocrprog[hidden]{display:none}
+#ocrprog progress{flex:1;height:.8rem;accent-color:var(--accent)}
+#ocrprog span{min-width:3.2em;text-align:right}
 #ocrbox select,#ocrbox input{margin:0 .5rem .5rem 0}
