@@ -21,6 +21,23 @@ const tidyText=t=>t.split(/\n\s*\n/).map(p=>p.trim()
   .replace(new RegExp(`(${C})([,;:?!()])`,'g'),(_,a,b)=>a+full[b])
   .replace(/\{\{|\}\}|==/g,'')).filter(Boolean).join('\n');
 
+// 註解依〔一〕之類的註號填回內文成夾注；對不上的附在該頁文末，不亂插、不遺失
+const MARK='[〔\\[【（(〖［]\\s*([一二三四五六七八九十]+|\\d+)\\s*[〕\\]】）)〗］]';
+function merge(body,raw){
+  const clean=t=>tidyText(t).replace(/\n/g,'').replace(/〔/g,'（').replace(/〕/g,'）');
+  const re=new RegExp('^[ \\t　]*'+MARK,'gm'),heads=[...raw.matchAll(re)],left=[];
+  const lead=clean(raw.slice(0,heads[0]?.index??raw.length));
+  if(lead)left.push(lead);
+  heads.forEach((h,i)=>{
+    const key=h[1],note=clean(raw.slice(h.index+h[0].length,heads[i+1]?.index??raw.length));
+    if(!note)return;
+    const hits=[...body.matchAll(new RegExp(MARK,'g'))].filter(m=>m[1]===key);
+    if(hits.length===1&&heads.filter(x=>x[1]===key).length===1)body=body.slice(0,hits[0].index)+'〔'+note+'〕'+body.slice(hits[0].index+hits[0][0].length);
+    else left.push('註'+key+'：'+note);
+  });
+  return{text:[body,...left.map(t=>'〔'+t+'〕')].join('\n'),missed:left.length>0};
+}
+
 // 上傳成 Google 文件即會自動辨識；取回純文字後刪除暫存檔
 async function gocr(c,step){
   let q=.92,img;
@@ -43,7 +60,7 @@ async function gocr(c,step){
 }
 
 open.onclick=()=>{
-  let files=[],img=null,box=null,boxes=[],stop=false,worker=null,busy=false;
+  let files=[],img=null,box=null,boxes=[],notebox=[],stop=false,worker=null,busy=false;
   const d=el('dialog','');d.id='ocrbox';
   const add=(...a)=>(d.append(...a),a[0]);
   add(el('h2','圖譯'));
@@ -78,12 +95,19 @@ open.onclick=()=>{
   const bitmap=f=>createImageBitmap(f).catch(()=>{throw new Error('無法讀取「'+f.name+'」，請改用 JPG 或 PNG')});
   // 某張照片沒有自己框過，就沿用前面最近一張的框；前面都沒有，用第一個框過的
   const boxFor=i=>{for(let n=i;n>=0;n--)if(boxes[n])return boxes[n];return boxes.find(Boolean)||null};
+  // 目前拖曳的是內文框（紅）還是註解框（藍）
+  const which=el('select','');which.ariaLabel='框選對象';
+  for(const[v,t]of[['body','框內文（紅框）'],['note','框註解（藍框）']]){const o=el('option',t);o.value=v;which.append(o)}
+  const unnote=el('button','清除這張的藍框',()=>{delete notebox[sample.value];draw()});
+  cv.before(which,unnote,el('p','要把註解變成夾注：選「框註解」，框住頁面上的註解。藍框只用於該張，沒有註解的頁面不用框。'));
   function draw(){
     const g=cv.getContext('2d');g.drawImage(img,0,0,cv.width,cv.height);
-    if(!box)return;
+    const n=notebox[sample.value],blue=()=>{if(n){g.strokeStyle='#26d';g.lineWidth=4;g.strokeRect(n[0]*cv.width,n[1]*cv.height,n[2]*cv.width,n[3]*cv.height)}};
+    if(!box)return blue();
     const[x,y,w,h]=[box[0]*cv.width,box[1]*cv.height,box[2]*cv.width,box[3]*cv.height];
     g.fillStyle='#0008';g.beginPath();g.rect(0,0,cv.width,cv.height);g.rect(x,y,w,h);g.fill('evenodd');
     g.strokeStyle='#e33';g.lineWidth=4;g.strokeRect(x,y,w,h);
+    blue();
   }
   async function show(){
     try{
@@ -94,13 +118,13 @@ open.onclick=()=>{
   let start=null;
   const at=e=>{const r=cv.getBoundingClientRect(),n=v=>Math.min(1,Math.max(0,v));return[n((e.clientX-r.left)/r.width),n((e.clientY-r.top)/r.height)]};
   cv.onpointerdown=e=>{start=at(e);cv.setPointerCapture(e.pointerId)};
-  cv.onpointermove=e=>{if(!start)return;const p=at(e);box=[Math.min(p[0],start[0]),Math.min(p[1],start[1]),Math.abs(p[0]-start[0]),Math.abs(p[1]-start[1])];boxes[sample.value]=box;draw()};
+  cv.onpointermove=e=>{if(!start)return;const p=at(e);const r=[Math.min(p[0],start[0]),Math.min(p[1],start[1]),Math.abs(p[0]-start[0]),Math.abs(p[1]-start[1])];if(which.value==='note')notebox[sample.value]=r;else box=boxes[sample.value]=r;draw()};
   cv.onpointerup=cv.onpointercancel=()=>start=null;
   input.onchange=()=>{
     files=[...input.files].sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true}));
     if(!files.length)return;
     sample.textContent='';files.forEach((f,i)=>{const o=el('option','示範頁：第 '+(i+1)+' 張');o.value=i;sample.append(o)});
-    box=null;boxes=[];setup.hidden=false;msg.textContent='已選 '+files.length+' 張，會依檔名順序轉錄。';show();
+    box=null;boxes=[];notebox=[];which.value='body';setup.hidden=false;msg.textContent='已選 '+files.length+' 張，會依檔名順序轉錄。';show();
   };
   sample.onchange=show;
 
@@ -144,11 +168,12 @@ open.onclick=()=>{
     if(bad>=0)return msg.textContent='請在第 '+(bad+1)+' 張上框出內文範圍';
     const cloud=engine.value==='google';
     busy=true;setup.hidden=pick.hidden=true;
-    const pages=[];
+    const pages=[],missed=[];
     now=cap=0;paint();prog.hidden=false;
     timer=setInterval(()=>{if(cap>now){now+=(cap-now)*.03;paint()}},300);
     let page=0;
-    const step=(at,to)=>move((page+at)/files.length,to===undefined?undefined:(page+to)/files.length);
+    let part=0,parts=1; // 有註解框的頁面分兩段辨識
+    const step=(at,to)=>move((page+(part+at)/parts)/files.length,to===undefined?undefined:(page+(part+to)/parts)/files.length);
     try{
       if(!cloud){
         msg.textContent='準備辨識元件中（第一次需要下載，請稍候）…';
@@ -157,14 +182,26 @@ open.onclick=()=>{
         if(dir.value==='chi_tra_vert')await worker.setParameters({tessedit_pageseg_mode:'5'});
       }
       for(let i=0;i<files.length&&!stop;i++){
-        page=i;step(0);
+        const note=notebox[i]&&notebox[i][2]>.02&&notebox[i][3]>.02?notebox[i]:null;
+        page=i;part=0;parts=note?2:1;step(0);
         msg.textContent=`轉錄中：第 ${i+1} 張，共 ${files.length} 張。請不要關閉畫面。`;
-        const b=await bitmap(files[i]),box=crops[i],c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,(cloud?2600:2200)/Math.max(sw,sh));
-        c.width=Math.round(sw*k);c.height=Math.round(sh*k);
-        c.getContext('2d').drawImage(b,box[0]*b.width,box[1]*b.height,sw,sh,0,0,c.width,c.height);b.close();
-        if(cloud)pages.push(tidyText(await gocr(c,step)));
-        else{const{data}=await worker.recognize(c);pages.push(tidyText(await review(c,data,i+1)))}
-        c.width=c.height=0;
+        const b=await bitmap(files[i]);
+        const read=async box=>{
+          const c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,(cloud?2600:2200)/Math.max(sw,sh));
+          c.width=Math.round(sw*k);c.height=Math.round(sh*k);
+          c.getContext('2d').drawImage(b,box[0]*b.width,box[1]*b.height,sw,sh,0,0,c.width,c.height);
+          let t;
+          if(cloud)t=await gocr(c,step);
+          else{const{data}=await worker.recognize(c);t=await review(c,data,i+1)}
+          c.width=c.height=0;return t;
+        };
+        let text=tidyText(await read(crops[i]));
+        if(note&&!stop){
+          part=1;
+          const r=merge(text,await read(note));text=r.text;
+          if(r.missed)missed.push(i+1);
+        }
+        b.close();pages.push(text);
         step(1);
       }
       if(stop)return;
@@ -172,6 +209,7 @@ open.onclick=()=>{
       if(!text)throw new Error('沒有辨識到文字，請確認排版方向、框選範圍與照片清晰度');
       const id=newId();notes[id]={title:name.value.trim()||'圖譯 '+new Date().toLocaleDateString('zh-TW'),ext:'txt',orig:text,md:null,folder:home(),own:true};
       put(id);d.close();openNote(id);
+      if(missed.length)alert('第 '+missed.join('、')+' 張有註解對不上註號，已附在該頁文末，請手動移到正確位置。');
     }catch(e){
       if(stop)return;
       msg.textContent='轉錄失敗：'+(e.message||e);setup.hidden=pick.hidden=false;
