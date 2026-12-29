@@ -16,12 +16,17 @@ function login(){
         callback:r=>{
           if(!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,'https://www.googleapis.com/auth/drive.file'))return say('請同意雲端硬碟權限後再試');
           token=r.access_token;try{localStorage.setItem('gt',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch{}
-          try{sessionStorage.removeItem('pick')}catch{}b.remove();waiting=null;say('');done();
+          try{sessionStorage.removeItem('pick')}catch{}b.remove();gone();askNow=null;waiting=null;say('');done();
         },error_callback:()=>say('登入沒有完成，請再按一次')}).requestAccessToken();
     };
-    document.body.append(b);
+    // 正在看或改文件時先不出現（內容已存本機）；回到清單，或按「儲存」時才顯示
+    const seen=new MutationObserver(()=>place()),place=()=>b.hidden=!$('read').hidden;
+    seen.observe($('read'),{attributes:true,attributeFilter:['hidden']});
+    askNow=()=>b.hidden=false;gone=()=>seen.disconnect();
+    place();document.body.append(b);
   });
 }
+let askNow=null,gone=null;
 async function api(url,opt={}){
   for(let i=0;i<3;i++){
     if(!token)await login();
@@ -107,7 +112,7 @@ function driveStore(){
     onSnapshot:(ok,fail)=>load().then(o=>ok({docs:Object.entries(o).map(([id,v])=>({id,data:()=>v}))})).catch(e=>{console.error(e);fail(e)})
   };
 }
-addEventListener('beforeunload',e=>{if(pending)e.preventDefault()});
+addEventListener('beforeunload',e=>{if(pending&&!kept)e.preventDefault()}); // 本機存不下時才詢問
 
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function slide(el,d=1){if(!calm)el.animate([{opacity:0,transform:`translateX(${d*36}px)`},{opacity:1,transform:'none'}],{duration:300,easing:'cubic-bezier(.2,.7,.2,1)'})}
@@ -364,7 +369,14 @@ const parentOf=x=>folders[x.folder]?x.folder:'';
 const inside=(x,id)=>{for(let k=0;x&&folders[x]&&k<30;k++,x=folders[x].folder)if(x===id)return true;return false};
 const path=id=>{const a=[];for(let k=0;folders[id]&&k<30;k++,id=folders[id].folder)a.unshift(folders[id].name);return a.join('／')};
 let fails=0;
-const write=(id,d)=>{if(col)chain=chain.then(()=>d?col.doc(id).set(d):col.doc(id).delete()).catch(()=>{fails++;say('儲存失敗，請稍後再試')});else say('目前無法雲端儲存，離開頁面前請先把內容複製起來')};
+// 尚未寫上雲端的內容先留一份在本機，關掉頁面也不遺失，下次開啟自動補存
+let unsent={},kept=true;try{unsent=JSON.parse(localStorage.getItem('unsent'))||{}}catch{}
+function keep(){try{localStorage.setItem('unsent',JSON.stringify(unsent));kept=true}catch{kept=false}}
+const write=(id,d)=>{
+  if(!col)return say('目前無法雲端儲存，離開頁面前請先把內容複製起來');
+  const n=Date.now()+Math.random();unsent[id]={d,n};keep();
+  chain=chain.then(()=>d?col.doc(id).set(d):col.doc(id).delete()).then(()=>{if(unsent[id]?.n===n){delete unsent[id];keep()}}).catch(()=>{fails++;say('儲存失敗，下次開啟會再試')});
+};
 $('fadd').onclick=()=>{
   const name=$('fname').value.trim();if(!name)return say('請先輸入資料夾名稱');
   const id=newId();folders[id]={type:'folder',name,folder:home()};write(id,folders[id]);$('fname').value='';say('');list();
@@ -475,7 +487,7 @@ function moveCaret(d){
 let touch=null;
 addEventListener('touchstart',e=>{
   const t=e.touches[0];
-  touch=e.touches.length>1||e.target.closest('input,textarea,select,#bar,#nbar,#side,#links,#chooser,[contenteditable]')?null:[t.clientX,t.clientY,Date.now()];
+  touch=e.touches.length>1||e.target.closest('input,textarea,select,#bar,#nbar,#top>.row,#side,#links,#chooser,[contenteditable]')?null:[t.clientX,t.clientY,Date.now()];
 },{passive:true});
 addEventListener('touchend',e=>{
   if(!touch||($('read').hidden&&$('pick').hidden)||note||String(getSelection()))return;
@@ -748,7 +760,7 @@ $('home').onclick=e=>{
 };
 $('logout').onclick=async()=>{
   loaded=false;say('儲存中…');await chain;
-  try{localStorage.removeItem('gt');localStorage.removeItem('hint');sessionStorage.setItem('pick','1')}catch{}
+  try{localStorage.removeItem('gt');localStorage.removeItem('hint');localStorage.removeItem('unsent');sessionStorage.setItem('pick','1')}catch{}
   location.reload();
 };
 $('fopen').textContent='尋';$('fopen').className='mini';$('fopen').title='尋找';$('fopen').setAttribute('aria-label','尋找');
@@ -872,8 +884,8 @@ async function saveNow(){
   if(saving||!edit||!notes[cur])return;
   sync();
   if(!col){alert('目前無法雲端儲存，離開頁面前請先把內容複製起來');return}
-  saving=true;savebtn.textContent='…';
-  const before=fails;write(cur,notes[cur]);await chain;
+  saving=true;savebtn.textContent='…';if(!token)askNow?.();
+  const before=fails;write(cur,notes[cur]);if(!token)setTimeout(()=>askNow?.());await chain;
   saving=false;savebtn.textContent=fails===before?'✓':'儲存';
   if(fails!==before)alert('儲存失敗。請確認網路後再按一次「儲存」。');
   else setTimeout(()=>{if(!saving)savebtn.textContent='儲存'},1500);
@@ -949,6 +961,13 @@ const LOCKED=['new','up','fadd','upicon','upbg','reset'];
   api(API.replace(/files$/,'about')+'?fields=user(emailAddress)').then(r=>r.json()).then(j=>{if(token&&j.user?.emailAddress)localStorage.setItem('hint',j.user.emailAddress)}).catch(()=>{});
     col.onSnapshot(s=>{
       const next={},dirs={};s.docs.forEach(d=>{const v={...d.data()};if(v.type==='pos'){const k=d.id.slice(4);if(!pos[k]||v.t>pos[k].t)pos[k]=v}else if(v.type==='folder')dirs[d.id]=v;else next[d.id]=upgrade(v)});folders=dirs;
+      // 補存上次沒送出的內容；雲端版本較新者不覆蓋
+      for(const[id,{d}]of Object.entries(unsent)){
+        const to=d?.type==='folder'?dirs:next;
+        if(d&&to[id]&&(to[id].updated||0)>(d.updated||0)){delete unsent[id];keep();continue}
+        if(d)to[id]=d;else{delete next[id];delete dirs[id]}
+        write(id,d);
+      }
       const changed=cur&&next[cur]&&notes[cur]&&body(next[cur])!==body(notes[cur]);
       notes=next;say('');LOCKED.forEach(i=>$(i).disabled=false);
       loaded=true;$('logout').hidden=false;applySkin(col.getSkin());cacheSkin();leaveSplash();
@@ -1012,4 +1031,18 @@ let waiting=false;
 const later=()=>{if(!waiting){waiting=true;setTimeout(()=>{waiting=false;sync()})}};
 new MutationObserver(later).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','open']});
 addEventListener('click',later,true);
+}
+
+/* 下方功能列貼在手機鍵盤上方 */
+{
+const vv=window.visualViewport,set=(k,v)=>document.documentElement.style.setProperty(k,v+'px');
+const fitBar=()=>set('--kb',vv.scale>1.05?0:Math.max(0,innerHeight-vv.height-vv.offsetTop));
+if(vv){vv.addEventListener('resize',fitBar);vv.addEventListener('scroll',fitBar);addEventListener('scroll',fitBar,{passive:true})}
+new ResizeObserver(()=>{if($('bar').offsetHeight)set('--barh',$('bar').offsetHeight)}).observe($('bar'));
+// 打字時游標不被功能列蓋住
+$('text').addEventListener('input',()=>requestAnimationFrame(()=>{
+  const s=getSelection();if(!touchUI||!s.rangeCount)return;
+  const r=s.getRangeAt(0).getBoundingClientRect(),limit=$('bar').getBoundingClientRect().top;
+  if(r.height&&r.bottom>limit-8)sto(sy()+r.bottom-limit+24);
+}));
 }

@@ -68,7 +68,7 @@ html,body{overflow-x:clip}
 button.mini{width:2.5rem;min-width:2.5rem;height:2.5rem;padding:0;border:2px solid var(--accent);border-radius:6px;font-size:1.1rem}
 button.mini.off{border-style:dashed;border-color:var(--mute);color:var(--mute);opacity:.65}
 #bar{gap:.25rem}
-#bar>button{width:min(2.5rem,calc((100vw - 2.6rem)/8));min-width:0}
+#bar>button{width:2.5rem}
 #bar>button.word{font-size:.78rem}
 #splash #corner{position:absolute;right:1rem;bottom:calc(1rem + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:flex-end;gap:.6rem}
 #splash #corner>*{position:static;font:inherit;font-size:.8rem;color:var(--mute);text-decoration:underline;background:none;border:0;padding:0;min-width:0;min-height:0;cursor:pointer}
@@ -142,3 +142,10 @@ body.split #msg{position:fixed;top:.2rem;left:50%;transform:translateX(-50%);z-i
 #ocrprog span{min-width:3.2em;text-align:right}
 #ocrbox select,#ocrbox input{margin:0 .5rem .5rem 0}
 #setting details .row{padding:.6rem 0;flex-wrap:wrap}#setting button.on{border:2px solid var(--accent)}
+/* 上下功能列可左右滑動；下方列跟著鍵盤上移 */
+#top>.row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}#top>.row>*{flex:none}
+#bar{bottom:var(--kb,0px);flex-wrap:nowrap;justify-content:safe center;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
+#bar:has(#compose:not([hidden])){flex-wrap:wrap}
+#bar>#pal,#bar>#zbox{position:fixed;bottom:calc(var(--barh,3.2rem) + var(--kb,0px))}
+#bar>#pal[hidden],#bar>#zbox[hidden]{display:none}
+.typing{padding-bottom:var(--kb,0px)}
