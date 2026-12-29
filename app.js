@@ -363,7 +363,8 @@ const home=()=>folders[folder]?folder:'';
 const parentOf=x=>folders[x.folder]?x.folder:'';
 const inside=(x,id)=>{for(let k=0;x&&folders[x]&&k<30;k++,x=folders[x].folder)if(x===id)return true;return false};
 const path=id=>{const a=[];for(let k=0;folders[id]&&k<30;k++,id=folders[id].folder)a.unshift(folders[id].name);return a.join('／')};
-const write=(id,d)=>{if(col)chain=chain.then(()=>d?col.doc(id).set(d):col.doc(id).delete()).catch(()=>say('儲存失敗，請稍後再試'));else say('目前無法雲端儲存，離開頁面前請先把內容複製起來')};
+let fails=0;
+const write=(id,d)=>{if(col)chain=chain.then(()=>d?col.doc(id).set(d):col.doc(id).delete()).catch(()=>{fails++;say('儲存失敗，請稍後再試')});else say('目前無法雲端儲存，離開頁面前請先把內容複製起來')};
 $('fadd').onclick=()=>{
   const name=$('fname').value.trim();if(!name)return say('請先輸入資料夾名稱');
   const id=newId();folders[id]={type:'folder',name,folder:home()};write(id,folders[id]);$('fname').value='';say('');list();
@@ -616,7 +617,7 @@ function setEdit(on){
   edit=on;$('read').classList.toggle('typing',on&&direct());$('text').classList.toggle('editing',on);
   if(on)$('name').contentEditable='plaintext-only';else $('name').removeAttribute('contenteditable');
   if(on&&direct())$('text').contentEditable='plaintext-only';else $('text').removeAttribute('contenteditable');
-  $('compose').hidden=!on||direct();ebtn.className=on&&!novel?'on':'';$('nvbtn').classList.toggle('on',on&&novel);
+  $('compose').hidden=!on||direct();ebtn.className=on&&!novel?'on':'';savebtn.hidden=!on;$('nvbtn').classList.toggle('on',on&&novel);
 }
 function startEdit(){
   finishNote(true);closeFind();const y=sy(),pos=panes[side].pos||0;
@@ -644,7 +645,7 @@ addEventListener('keydown',e=>{
 });
 $('read').addEventListener('click',e=>{
   const b=e.target.closest('button');
-  if(edit&&b&&b.id!=='ebtn'&&b.id!=='nvbtn'&&!(!touchUI&&(b.id==='sbtn'||b.classList.contains('skin')))&&!b.classList.contains('eb')&&!b.closest('#compose')&&(direct()||b.id==='back'))stopEdit();
+  if(edit&&b&&b.id!=='ebtn'&&b.id!=='savebtn'&&b.id!=='nvbtn'&&!(!touchUI&&(b.id==='sbtn'||b.classList.contains('skin')))&&!b.classList.contains('eb')&&!b.closest('#compose')&&(direct()||b.id==='back'))stopEdit();
 },true);
 $('back').onclick=()=>{if(duo){if(side){panes[1]={};return activate(0)}setSplit(false)}if(side)return picker();cur=null;view('list',-1);list()};
 $('find').oninput=list;
@@ -864,6 +865,22 @@ function link(){
 for(const[label,f,cls,aria]of[['分段',split,'eb word','分段'],['連結',link,'word','連結'],['縮排',indent,'eb word','縮排']])zbtn.before(btn(label,f,cls,aria));
 // 編輯鈕移到上方
 $('fopen').className='';$('fopen').before(ebtn);
+// 儲存鈕（編輯時才出現）：立刻寫入雲端，確認完成才顯示 ✓；失敗後再按即重試
+let saving=false;
+async function saveNow(){
+  if(saving||!edit||!notes[cur])return;
+  sync();
+  if(!col){alert('目前無法雲端儲存，離開頁面前請先把內容複製起來');return}
+  saving=true;savebtn.textContent='…';
+  const before=fails;write(cur,notes[cur]);await chain;
+  saving=false;savebtn.textContent=fails===before?'✓':'儲存';
+  if(fails!==before)alert('儲存失敗。請確認網路後再按一次「儲存」。');
+  else setTimeout(()=>{if(!saving)savebtn.textContent='儲存'},1500);
+}
+const savebtn=el('button','儲存',saveNow);savebtn.id='savebtn';savebtn.title='儲存（Ctrl＋S）';savebtn.hidden=true;
+savebtn.onpointerdown=e=>e.preventDefault(); // 手機按儲存時鍵盤不收起
+ebtn.after(savebtn);
+addEventListener('keydown',e=>{if(edit&&!$('read').hidden&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveNow()}});
 
 // 電腦版駢頁：左頁 → 中分 → 右頁
 let duo=false;

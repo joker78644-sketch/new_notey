@@ -81,8 +81,9 @@ button.mini.off{border-style:dashed;border-color:var(--mute);color:var(--mute);o
 @keyframes from-right{from{transform:translateX(100%)}}
 @media(prefers-reduced-motion:reduce){.panel{animation:none}}
 /* 上方功能列按鈕統一尺寸：新增按鈕請把 id 加在這裡 */
-#read .skin,#fopen,#ebtn,#sbtn,#nvbtn{width:2.4rem;height:2.1rem;min-width:0;min-height:0;padding:0;font-size:.9rem}
+#read .skin,#fopen,#ebtn,#sbtn,#nvbtn,#savebtn{width:2.4rem;height:2.1rem;min-width:0;min-height:0;padding:0;font-size:.9rem}
 #sbox{margin:0 0 .6rem;line-height:1.8;font-size:.9rem}
+#savebtn[hidden]{display:none}
 #nvbtn.on{background:var(--accent);color:var(--bg)}
 /* 電腦版：統計欄固定在左側（讓開 ☰） */
 #sbox.side{position:fixed;left:.6rem;top:9.5rem;width:11rem;box-sizing:border-box;padding:.6rem .7rem;background:var(--card);border:1px solid var(--line);border-radius:6px;white-space:pre-line}
