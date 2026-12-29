@@ -21,6 +21,73 @@ const tidyText=t=>t.split(/\n\s*\n/).map(p=>p.trim()
   .replace(new RegExp(`(${C})([,;:?!()])`,'g'),(_,a,b)=>a+full[b])
   .replace(/\{\{|\}\}|==/g,'')).filter(Boolean).join('\n');
 
+// 分段：從照片找出每一行（直排為每一欄）的起訖位置，低格起行或上一行未滿即為新段
+function layout(px,W,H){
+  const g=new Float64Array((W+1)*(H+1)),lum=new Float32Array(W*H);
+  for(let y=0;y<H;y++){let row=0;for(let x=0;x<W;x++){const i=y*W+x;row+=lum[i]=px[i*4]*.3+px[i*4+1]*.59+px[i*4+2]*.11;g[(y+1)*(W+1)+x+1]=g[y*(W+1)+x+1]+row}}
+  const ink=[],r=20; // 與周圍亮度比較，照片明暗不均也可用
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const a=Math.max(0,x-r),b=Math.min(W,x+r+1),c=Math.max(0,y-r),d=Math.min(H,y+r+1),k=W+1;
+    if(lum[y*W+x]<(g[d*k+b]-g[c*k+b]-g[d*k+a]+g[c*k+a])/((b-a)*(d-c))*.82)ink.push([x,y]);
+  }
+  // 兩個方向、小角度逐一試（照片微歪），行距最分明者為準
+  let best=null;
+  for(const vert of[true,false])for(let t=-.07;t<=.0701;t+=.005){
+    const n=vert?W:H,p=new Float64Array(n);
+    for(const[x,y]of ink){const u=Math.round(vert?x+t*(y-H/2):y+t*(x-W/2));if(u>=0&&u<n)p[u]++}
+    let s=0,first=-1,last=0,empty=0;
+    for(let u=0;u<n;u++){s+=p[u]*p[u];if(p[u]>2){if(first<0)first=u;last=u}}
+    for(let u=first;u<=last;u++)if(p[u]<=2)empty++;
+    const score=s*(1+4*empty/Math.max(1,last-first));
+    if(!best||score>best.score)best={score,vert,t,p};
+  }
+  const{vert,t,p}=best,long=vert?H:W;
+  let runs=[],from=-1;
+  for(let u=0;u<=p.length;u++){
+    const on=u<p.length&&p[u]>2&&p[u]<long*.8; // 太滿的是界欄線
+    if(on&&from<0)from=u;if(!on&&from>=0){runs.push([from,u]);from=-1}
+  }
+  if(!runs.length)return[];
+  const size=Math.max(...runs.map(v=>v[1]-v[0]))*.8;
+  runs=runs.filter(v=>v[1]-v[0]>size*.5);
+  const lines=runs.map(([a,b])=>{
+    const q=new Uint16Array(long);
+    for(const[x,y]of ink){const u=Math.round(vert?x+t*(y-H/2):y+t*(x-W/2));if(u>=a&&u<b)q[vert?y:x]++}
+    let s=0,e=long-1;const solid=i=>q[i]&&(q[i+1]||q[i+2]);
+    while(s<long&&!solid(s))s++;while(e>s&&!q[e])e--;
+    return{s,e};
+  }).filter(l=>l.e>l.s);
+  if(vert)lines.reverse(); // 直排由右到左
+  const at=(a,f)=>a.sort((x,y)=>x-y)[Math.floor((a.length-1)*f)];
+  const top=at(lines.map(l=>l.s),.2),end=at(lines.map(l=>l.e),.8);
+  return lines.map(l=>({len:(l.e-l.s)/size,low:l.s-top>size*1.1,short:end-l.e>size*1.8}));
+}
+// 依各行字數推算段首在辨識文字中的位置，再靠到最近的句末
+function paragraphs(raw,lines){
+  if(lines.length<3)return{text:tidyText(raw),indent:false};
+  const rows=raw.split('\n').map(s=>s.trim()).filter(Boolean),flat=tidyText(rows.join('\n'));
+  const marks=[];let acc='';for(const r of rows){acc=tidyText(acc?acc+'\n'+r:r);marks.push(acc.length)}
+  const total=lines.reduce((n,l)=>n+l.len,0),cuts=[0];
+  const starts=lines.map((l,i)=>i?lines[i-1].short||(l.low&&!lines[i-1].low):l.low);
+  let sum=0;
+  lines.forEach((l,i)=>{
+    if(i&&starts[i]){
+      let k;
+      if(rows.length===lines.length)k=marks[i-1];
+      else{
+        const goal=Math.round(sum/total*flat.length),reach=Math.max(6,Math.round(total/lines.length*.7));
+        const near=a=>a.filter(j=>Math.abs(j-goal)<=reach).sort((x,y)=>Math.abs(x-goal)-Math.abs(y-goal))[0];
+        const ends=[];for(const m of flat.matchAll(/[。！？…][」』〕）]*|[」』]/g))ends.push(m.index+m[0].length);
+        k=near(ends)??near(marks)??goal;
+      }
+      if(k>cuts[cuts.length-1]&&k<flat.length)cuts.push(k);
+    }
+    sum+=l.len;
+  });
+  const text=cuts.map((c,i)=>{const s=flat.slice(c,cuts[i+1]).trim();return i||starts[0]?'　　'+s:s}).join('\n');
+  return{text,indent:starts[0]};
+}
+
 // 註解依〔一〕之類的註號填回內文成夾注；對不上的附在該頁文末，不亂插、不遺失
 const MARK='[〔\\[【（(〖［]\\s*([一二三四五六七八九十]+|\\d+)\\s*[〕\\]】）)〗］]';
 function merge(body,raw){
@@ -186,26 +253,34 @@ open.onclick=()=>{
         page=i;part=0;parts=note?2:1;step(0);
         msg.textContent=`轉錄中：第 ${i+1} 張，共 ${files.length} 張。請不要關閉畫面。`;
         const b=await bitmap(files[i]);
-        const read=async box=>{
+        const read=async(box,shape)=>{
           const c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,(cloud?2600:2200)/Math.max(sw,sh));
           c.width=Math.round(sw*k);c.height=Math.round(sh*k);
           c.getContext('2d').drawImage(b,box[0]*b.width,box[1]*b.height,sw,sh,0,0,c.width,c.height);
           let t;
+          if(shape){
+            const m=el('canvas',''),z=Math.min(1,1000/Math.max(c.width,c.height));
+            m.width=Math.max(1,Math.round(c.width*z));m.height=Math.max(1,Math.round(c.height*z));
+            const g=m.getContext('2d');g.drawImage(c,0,0,m.width,m.height);
+            shape.lines=layout(g.getImageData(0,0,m.width,m.height).data,m.width,m.height);
+          }
           if(cloud)t=await gocr(c,step);
           else{const{data}=await worker.recognize(c);t=await review(c,data,i+1)}
           c.width=c.height=0;return t;
         };
-        let text=tidyText(await read(crops[i]));
+        const shape={},raw=await read(crops[i],shape),para=paragraphs(raw,shape.lines);
+        let text=para.text;
         if(note&&!stop){
           part=1;
           const r=merge(text,await read(note));text=r.text;
           if(r.missed)missed.push(i+1);
         }
-        b.close();pages.push(text);
+        b.close();if(text)pages.push({text,indent:para.indent,known:shape.lines.length>2});
         step(1);
       }
       if(stop)return;
-      const text=pages.filter(Boolean).join('\n');
+      // 下一頁沒有低格起行，代表同一段接續
+      const text=pages.reduce((all,p)=>!all?p.text:all+(p.known&&!p.indent?'':'\n')+p.text,'');
       if(!text)throw new Error('沒有辨識到文字，請確認排版方向、框選範圍與照片清晰度');
       const id=newId();notes[id]={title:name.value.trim()||'圖譯 '+new Date().toLocaleDateString('zh-TW'),ext:'txt',orig:text,md:null,folder:home(),own:true};
       put(id);d.close();openNote(id);

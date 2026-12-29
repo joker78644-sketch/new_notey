@@ -600,13 +600,13 @@ function flat(ch,box,live){
   }
   const end=document.createElement('br');end.id='end';box.append(end);
 }
-function placeCaret(pos){
+function placeCaret(pos,stay){
   const box=$('text');let left=pos;box.focus({preventScroll:true});
   for(const sp of box.children){
     const len=sp.dataset.note?1:Array.from(sp.textContent).length;
     if(sp.id!=='end'&&!sp.dataset.note&&left<=len){
       getSelection().collapse(sp.firstChild,Array.from(sp.textContent).slice(0,left).join('').length);
-      sp.scrollIntoView({block:'nearest',behavior:calm?'auto':'smooth'});return;
+      if(!stay)sp.scrollIntoView({block:'nearest',behavior:calm?'auto':'smooth'});return;
     }
     left-=len;
   }
@@ -769,9 +769,11 @@ function domPos(){
 }
 const blank=(c,l)=>({c,a:false,h:0,l,n:null});
 function editAt(f){
-  const typing=edit&&direct(),ch=typing?readDom():parse(body(notes[cur]));
+  const y=sy(),typing=edit&&direct(),ch=typing?readDom():parse(body(notes[cur]));
   const p=f(ch,Math.min(typing?domPos():sel?sel[1]:panes[side].pos||0,ch.length));
-  panes[side].pos=p;sel=null;getSelection().removeAllRanges();saveText(cur,serialize(ch));say('');render();if(typing)placeCaret(p);
+  panes[side].pos=p;sel=null;getSelection().removeAllRanges();saveText(cur,serialize(ch));say('');render();if(typing)placeCaret(p,true);
+  // 重排後停在原處（手機鍵盤可能稍後又捲動，下一格畫面再固定一次）
+  sto(y);requestAnimationFrame(()=>sto(y));
 }
 const split=()=>editAt((ch,p)=>{
   const k=lineInfo(ch,p)[1],l=common(ch[p-1],ch[p]),add=['\n',...'　'.repeat(k)].map(c=>blank(c,l));
