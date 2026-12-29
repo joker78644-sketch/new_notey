@@ -90,18 +90,36 @@ function paragraphs(raw,lines){
 
 // 註解依〔一〕之類的註號填回內文成夾注；對不上的附在該頁文末，不亂插、不遺失
 const MARK='[〔\\[【（(〖［]\\s*([一二三四五六七八九十]+|\\d+)\\s*[〕\\]】）)〗］]';
-function merge(body,raw){
+// 依使用者打出的句子找位置（不計空白與註號；找不到再放寬，不計標點），傳回句尾在內文的位置
+function locate(body,typed){
+  for(const skip of[/\s/,/[\s\p{P}]/u]){
+    const marks=new Set();for(const m of body.matchAll(new RegExp(MARK,'g')))for(let k=0;k<m[0].length;k++)marks.add(m.index+k);
+    let flat='';const map=[];
+    for(let k=0;k<body.length;k++)if(!marks.has(k)&&!skip.test(body[k])){flat+=body[k];map.push(k)}
+    const want=[...typed.replace(new RegExp(MARK,'g'),'')].filter(c=>!skip.test(c)).join(''),ends=[];
+    if(want)for(let k=flat.indexOf(want);k>=0;k=flat.indexOf(want,k+1))ends.push(map[k+want.length-1]+1);
+    if(ends.length)return ends;
+  }
+  return[];
+}
+// 每一條註解都請使用者決定位置；有對到註號的，一併提示
+async function merge(body,raw,ask){
   const clean=t=>tidyText(t).replace(/\n/g,'').replace(/〔/g,'（').replace(/〕/g,'）');
-  const re=new RegExp('^[ \\t　]*'+MARK,'gm'),heads=[...raw.matchAll(re)],left=[];
+  const re=new RegExp('^[ \\t　]*'+MARK,'gm'),heads=[...raw.matchAll(re)],left=[],put=[],notes=[];
   const lead=clean(raw.slice(0,heads[0]?.index??raw.length));
-  if(lead)left.push(lead);
-  heads.forEach((h,i)=>{
-    const key=h[1],note=clean(raw.slice(h.index+h[0].length,heads[i+1]?.index??raw.length));
-    if(!note)return;
+  if(lead)notes.push({key:'',note:lead});
+  heads.forEach((h,i)=>{const note=clean(raw.slice(h.index+h[0].length,heads[i+1]?.index??raw.length));if(note)notes.push({key:h[1],note})});
+  for(const[n,{key,note}]of notes.entries()){
     const hits=[...body.matchAll(new RegExp(MARK,'g'))].filter(m=>m[1]===key);
-    if(hits.length===1&&heads.filter(x=>x[1]===key).length===1)body=body.slice(0,hits[0].index)+'〔'+note+'〕'+body.slice(hits[0].index+hits[0][0].length);
-    else left.push('註'+key+'：'+note);
-  });
+    const hint=hits.length===1&&notes.filter(x=>x.key===key).length===1?hits[0]:null;
+    const at=await ask({key,note,body,at:hint?.index,n:n+1,total:notes.length});
+    if(at==null){left.push(key?'註'+key+'：'+note:note);continue}
+    put.push({at,len:0,text:'〔'+note+'〕'});
+    // 去掉這條註解在內文的註號
+    if(hint)put.push({at:hint.index,len:hint[0].length,text:''});
+  }
+  // 由後往前插入，前面的位置才不會跑掉；同一處的多條註解維持原順序
+  put.map((p,i)=>({...p,i})).sort((a,b)=>b.at-a.at||b.len-a.len||b.i-a.i).forEach(p=>body=body.slice(0,p.at)+p.text+body.slice(p.at+p.len));
   return{text:[body,...left.map(t=>'〔'+t+'〕')].join('\n'),missed:left.length>0};
 }
 
@@ -229,6 +247,26 @@ open.onclick=()=>{
     });
   }
 
+  function askNote({key,note,body,at,n,total},page){
+    return new Promise(done=>{
+      const w=el('dialog','');w.id='ocrask';
+      const end=v=>{w.close();w.remove();done(v)};
+      const show=t=>{const p=el('p',t);p.style.cssText='max-height:22vh;overflow:auto;white-space:pre-wrap;border:1px solid var(--line);padding:.5rem';return p};
+      const input=el('textarea','');input.rows=3;input.style.width='100%';input.ariaLabel='夾注之前的句子';
+      const warn=el('p','');warn.role='status';
+      w.append(el('h3',`第 ${page} 張，註解 ${n}／${total}`),show((key?'註'+key+'：':'')+note));
+      if(at!=null)w.append(el('p','依註號找到的位置（▼ 處）：'),el('p','…'+body.slice(Math.max(0,at-20),at)+'▼'+body.slice(at).replace(new RegExp('^'+MARK),'').slice(0,8)+'…'),el('button','就放在這裡',()=>end(at)),el('p','如果不對，請在下面打出正確位置。'));
+      w.append(el('p','請照下面的內文，原樣打出夾注「之前」的句子：'),show(body),input,warn);
+      const row=el('div','');row.className='row';
+      row.append(el('button','確定',()=>{
+        const found=locate(body,input.value);
+        if(found.length===1)return end(found[0]);
+        warn.textContent=found.length?`內文有 ${found.length} 處相同，請往前多打幾個字。`:'內文找不到這句，請照上面的內文再打一次。';
+      }),el('button','先放頁末',()=>end(null)),el('button','放棄轉錄',()=>{end(null);d.close()}));
+      w.append(row);w.oncancel=e=>e.preventDefault();d.append(w);w.showModal();
+    });
+  }
+
   go.onclick=async()=>{
     skip=false;
     const crops=files.map((_,i)=>boxFor(i)),bad=crops.findIndex(r=>!r||r[2]<.05||r[3]<.05);
@@ -272,7 +310,7 @@ open.onclick=()=>{
         let text=para.text;
         if(note&&!stop){
           part=1;
-          const r=merge(text,await read(note));text=r.text;
+          const r=await merge(text,await read(note),q=>stop?null:askNote(q,i+1));text=r.text;
           if(r.missed)missed.push(i+1);
         }
         b.close();if(text)pages.push({text,indent:para.indent,known:shape.lines.length>2});
@@ -284,7 +322,7 @@ open.onclick=()=>{
       if(!text)throw new Error('沒有辨識到文字，請確認排版方向、框選範圍與照片清晰度');
       const id=newId();notes[id]={title:name.value.trim()||'圖譯 '+new Date().toLocaleDateString('zh-TW'),ext:'txt',orig:text,md:null,folder:home(),own:true};
       put(id);d.close();openNote(id);
-      if(missed.length)alert('第 '+missed.join('、')+' 張有註解對不上註號，已附在該頁文末，請手動移到正確位置。');
+      if(missed.length)alert('第 '+missed.join('、')+' 張有註解放在該頁文末，請手動移到正確位置。');
     }catch(e){
       if(stop)return;
       msg.textContent='轉錄失敗：'+(e.message||e);setup.hidden=pick.hidden=false;
