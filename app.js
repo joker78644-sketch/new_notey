@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 let folders={},folder='all',tag='箋',editing=null,fq='',fi=0,before=null,side=0,note=null,opened=null,panes=[{},{}],notes={},cur=null,col=null,dl=null,draft=null,sel=null,fs=1.2,chain=Promise.resolve();
-const say=t=>{$('msg').textContent=t;$('smsg').textContent=t};
+const say=t=>{$('msg').textContent=t;$('smsg').textContent=t;$('setmsg').textContent=t};
 /* Google 雲端硬碟儲存層 */
 const CLIENT_ID='95204730293-4n3k42m4u1k89rs1nemg1s6bqjfidhif.apps.googleusercontent.com';
 const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files',DIR='application/vnd.google-apps.folder';
@@ -487,13 +487,13 @@ addEventListener('touchend',e=>{
 function theme(t){
   if(t)document.documentElement.dataset.theme=t;
   const now=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
-  [...$('themes').children].forEach(b=>b.className=b.dataset.t===now?'on':'');
+  document.querySelectorAll('[data-t]').forEach(b=>b.className=b.dataset.t===now?'on':'');
   if(t)try{localStorage.setItem('theme',t)}catch{}
 }
 document.addEventListener('click',e=>{
   const m=$('themes');
   if(e.target.closest('.skin'))return m.hidden=!m.hidden;
-  const b=e.target.closest('#themes button');
+  const b=e.target.closest('button[data-t]');
   if(b)theme(b.dataset.t);
   m.hidden=true;
 });
@@ -719,8 +719,7 @@ for(const[input,key,max,type]of[['upicon','icon',384,'image/png'],['upbg','bg',1
   let data;try{data=await shrink(f,max,type)}catch{return say('無法讀取這張圖片，請改用 JPG 或 PNG')}
   saveSkin({...custom,[key]:data},'已更換，按「預覽開啟畫面」可以看效果');
 };
-$('look').onclick=()=>$('lookbox').hidden=!$('lookbox').hidden;
-$('preview').onclick=e=>{e.stopPropagation();showSplash(true);say('點一下畫面返回')};
+$('preview').onclick=e=>{e.stopPropagation();$('setting').close();showSplash(true);say('點一下畫面返回')};
 $('splash').addEventListener('click',()=>{if($('smsg').textContent==='點一下畫面返回')say('')});
 $('reset').onclick=()=>saveSkin({icon:null,bg:null},'已恢復預設的圖示與背景');
 // 整齊排版：每行填滿、字距成格，標點可排在行首
@@ -970,7 +969,47 @@ const useFont=k=>{
 let saved=null;try{saved=localStorage.getItem('font')}catch{}
 useFont(saved);
 box.addEventListener('change',e=>{useFont(e.target.value);try{localStorage.setItem('font',e.target.value)}catch{}});
-document.getElementById('gear').onclick=()=>{document.getElementById('fonts').open=false;box.showModal()};
+document.getElementById('gear').onclick=()=>{box.querySelectorAll('details').forEach(d=>d.open=false);say('');box.showModal()};
 document.getElementById('setclose').onclick=()=>box.close();
 box.addEventListener('click',e=>{if(e.target===box&&e.clientX>box.getBoundingClientRect().right)box.close()});
+}
+
+/* 手機返回鍵：回到上一頁（先收起開著的視窗，再退回上一層） */
+{
+let pushed=history.state?.n||0,skip=false;
+const shown=i=>$(i)&&!$(i).hidden;
+const level=()=>{let n=0;for(let f=home();f;f=parentOf(folders[f]))n++;return n};
+const layers=()=>[
+  [loaded&&!$('splash').classList.contains('gone'),()=>{showSplash(false);say('')}],
+  [$('ocrask')?.open,()=>{}],
+  [$('ocrbox')?.open,()=>$('ocrbox').querySelector(':scope>button').click()],
+  [$('setting').open,()=>$('setting').close()],
+  [shown('links'),()=>$('links').hidden=true],
+  [shown('chooser'),()=>$('chooser').hidden=true],
+  [shown('themes'),()=>$('themes').hidden=true],
+  [shown('read')&&shown('fbox'),()=>closeFind()]
+].filter(x=>x[0]);
+const depth=()=>layers().length+level()+(shown('read')?1+side*2:shown('pick')?2:0);
+function goBack(){
+  const top=layers()[0];if(top)return top[1]();
+  if(shown('read'))return $('back').click();
+  if(shown('pick')){if(side)return flip(0);cur=null;view('list',-1);return list()}
+  folder=parentOf(folders[home()]);list();slide($('items'),-1);
+}
+function sync(){
+  if(skip)return;
+  const d=depth();
+  while(pushed<d)history.pushState({n:++pushed},'');
+  if(pushed>d){skip=true;const back=d-pushed;pushed=d;history.go(back)}
+}
+addEventListener('popstate',e=>{
+  if(skip){skip=false;return sync()}
+  pushed=e.state?.n||0;
+  if(depth())goBack();else if(pushed)history.back();
+  setTimeout(sync);
+});
+let waiting=false;
+const later=()=>{if(!waiting){waiting=true;setTimeout(()=>{waiting=false;sync()})}};
+new MutationObserver(later).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','open']});
+addEventListener('click',later,true);
 }

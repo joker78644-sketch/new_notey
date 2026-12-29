@@ -9,7 +9,7 @@
 <link id="touch" rel="apple-touch-icon" href="icon.png">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <link href="https://fonts.googleapis.com/css2?family=Iansui&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=11"></head><body>
+<link rel="stylesheet" href="style.css?v=12"></head><body>
 <div id="splash">
 <div id="halo" aria-hidden="true"><i style="--x:28%;--c:#8b3ff0;--d:-1s;--y:55vh"></i><i style="--x:72%;--c:#ff4f9a;--d:-4s;--y:25vh"></i><i style="--x:48%;--c:#ffae2b;--d:-7s;--y:5vh"></i></div>
 <div id="tile"><img id="logo" src="logo.png" alt="漢箋圖示"></div>
@@ -21,10 +21,7 @@
 <div id="msg" role="status">載入中…</div>
 <section id="list">
 <h1>漢箋</h1>
-<div class="row"><button id="home">返回主畫面</button><button class="skin" aria-label="切換風格" title="切換風格">◐</button><button id="look">外觀</button><button id="install" hidden>安裝到桌面</button></div>
-<div id="lookbox" hidden>
-<div class="row"><label class="btn">更換代表圖示<input id="upicon" type="file" accept="image/*" hidden></label><label class="btn">更換背景<input id="upbg" type="file" accept="image/*" hidden></label><button id="preview">預覽開啟畫面</button><button id="reset">恢復預設</button></div>
-</div>
+<div class="row"><button id="home">返回主畫面</button><button id="install" hidden>安裝到桌面</button></div>
 <div class="row" id="folders"></div>
 <div class="row" id="ftools"><input id="fname" placeholder="資料夾名稱" style="width:10rem"><button id="fadd">新增資料夾</button></div>
 <div class="row"><button id="new">新增文件</button><label class="btn">上傳文件<input id="up" type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden></label></div>
@@ -38,6 +35,13 @@
 <label style="font-family:'Noto Serif TC',serif"><input type="radio" name="font" value="serif">思源宋體</label>
 <label style="font-family:'Noto Sans TC',sans-serif"><input type="radio" name="font" value="sans">思源黑體</label>
 </details>
+<details id="styles"><summary>風格</summary>
+<div class="row"><button data-t="light">白天</button><button data-t="dark">夜晚</button><button data-t="paper">宣紙</button><button data-t="green">青瓷</button></div>
+</details>
+<details id="lookbox"><summary>自訂外觀</summary>
+<div class="row"><label class="btn">更換代表圖示<input id="upicon" type="file" accept="image/*" hidden></label><label class="btn">更換背景<input id="upbg" type="file" accept="image/*" hidden></label><button id="preview">預覽開啟畫面</button><button id="reset">恢復預設</button></div>
+</details>
+<p id="setmsg" role="status"></p>
 </dialog>
 </section>
 <section id="read" hidden>
@@ -60,4 +64,4 @@
 <div id="themes" hidden><button data-t="light">白天</button><button data-t="dark">夜晚</button><button data-t="paper">宣紙</button><button data-t="green">青瓷</button></div>
 <div id="side" hidden><nav id="drawer" aria-label="同資料夾文件"></nav><button id="ham" aria-label="同資料夾文件" title="同資料夾文件">☰</button></div>
 </main>
-<script src="app.js?v=9"></script><script src="ocr.js?v=8"></script></body></html>
+<script src="app.js?v=10"></script><script src="ocr.js?v=8"></script></body></html>
