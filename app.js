@@ -20,13 +20,13 @@ function login(){
         },error_callback:()=>say('登入沒有完成，請再按一次')}).requestAccessToken();
     };
     // 正在看或改文件時先不出現（內容已存本機）；回到清單，或按「儲存」時才顯示
-    const seen=new MutationObserver(()=>place()),place=()=>b.hidden=!$('read').hidden;
+    const seen=new MutationObserver(()=>place()),place=()=>b.hidden=!asking&&!$('read').hidden;
     seen.observe($('read'),{attributes:true,attributeFilter:['hidden']});
     askNow=()=>b.hidden=false;gone=()=>seen.disconnect();
     place();document.body.append(b);
   });
 }
-let askNow=null,gone=null;
+let askNow=null,gone=null,asking=false;
 async function api(url,opt={}){
   for(let i=0;i<3;i++){
     if(!token)await login();
@@ -374,7 +374,7 @@ let unsent={},kept=true;try{unsent=JSON.parse(localStorage.getItem('unsent'))||{
 function keep(){try{localStorage.setItem('unsent',JSON.stringify(unsent));kept=true}catch{kept=false}}
 const write=(id,d)=>{
   if(!col)return say('目前無法雲端儲存，離開頁面前請先把內容複製起來');
-  const n=Date.now()+Math.random();unsent[id]={d,n};keep();
+  const n=Date.now()+Math.random();if(d?.type!=='pos'){unsent[id]={d,n};keep()}
   chain=chain.then(()=>d?col.doc(id).set(d):col.doc(id).delete()).then(()=>{if(unsent[id]?.n===n){delete unsent[id];keep()}}).catch(()=>{fails++;say('儲存失敗，下次開啟會再試')});
 };
 $('fadd').onclick=()=>{
@@ -881,11 +881,12 @@ $('fopen').className='';$('fopen').before(ebtn);
 // 儲存鈕（編輯時才出現）：立刻寫入雲端，確認完成才顯示 ✓；失敗後再按即重試
 let saving=false;
 async function saveNow(){
-  if(saving||!edit||!notes[cur])return;
+  if(saving){askNow?.();return}
+  if(!edit||!notes[cur])return;
   sync();
   if(!col){alert('目前無法雲端儲存，離開頁面前請先把內容複製起來');return}
-  saving=true;savebtn.textContent='…';if(!token)askNow?.();
-  const before=fails;write(cur,notes[cur]);if(!token)setTimeout(()=>askNow?.());await chain;
+  saving=true;savebtn.textContent='…';asking=true;askNow?.();
+  const before=fails;write(cur,notes[cur]);await chain;asking=false;
   saving=false;savebtn.textContent=fails===before?'✓':'儲存';
   if(fails!==before)alert('儲存失敗。請確認網路後再按一次「儲存」。');
   else setTimeout(()=>{if(!saving)savebtn.textContent='儲存'},1500);
@@ -963,6 +964,7 @@ const LOCKED=['new','up','fadd','upicon','upbg','reset'];
       const next={},dirs={};s.docs.forEach(d=>{const v={...d.data()};if(v.type==='pos'){const k=d.id.slice(4);if(!pos[k]||v.t>pos[k].t)pos[k]=v}else if(v.type==='folder')dirs[d.id]=v;else next[d.id]=upgrade(v)});folders=dirs;
       // 補存上次沒送出的內容；雲端版本較新者不覆蓋
       for(const[id,{d}]of Object.entries(unsent)){
+        if(d?.type==='pos'){delete unsent[id];keep();continue}
         const to=d?.type==='folder'?dirs:next;
         if(d&&to[id]&&(to[id].updated||0)>(d.updated||0)){delete unsent[id];keep();continue}
         if(d)to[id]=d;else{delete next[id];delete dirs[id]}
@@ -1015,20 +1017,20 @@ function goBack(){
   if(shown('pick')){if(side)return flip(0);cur=null;view('list',-1);return list()}
   folder=parentOf(folders[home()]);list();slide($('items'),-1);
 }
-function sync(){
+function histSync(){
   if(skip)return;
   const d=depth();
   while(pushed<d)history.pushState({n:++pushed},'');
   if(pushed>d){skip=true;const back=d-pushed;pushed=d;history.go(back)}
 }
 addEventListener('popstate',e=>{
-  if(skip){skip=false;return sync()}
+  if(skip){skip=false;return histSync()}
   pushed=e.state?.n||0;
   if(depth())goBack();else if(pushed)history.back();
-  setTimeout(sync);
+  setTimeout(histSync);
 });
 let waiting=false;
-const later=()=>{if(!waiting){waiting=true;setTimeout(()=>{waiting=false;sync()})}};
+const later=()=>{if(!waiting){waiting=true;setTimeout(()=>{waiting=false;histSync()})}};
 new MutationObserver(later).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','open']});
 addEventListener('click',later,true);
 }
