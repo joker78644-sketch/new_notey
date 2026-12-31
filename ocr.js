@@ -21,6 +21,37 @@ const tidyText=t=>t.split(/\n\s*\n/).map(p=>p.trim()
   .replace(new RegExp(`(${C})([,;:?!()])`,'g'),(_,a,b)=>a+full[b])
   .replace(/\{\{|\}\}|==/g,'')).filter(Boolean).join('\n');
 
+// 估計照片歪斜角度（度）：找出讓字行、字欄排得最整齊的旋轉角度
+function skew(px,W,H){
+  const sum=new Float64Array((W+1)*(H+1)),g=new Float32Array(W*H),pts=[];
+  for(let y=0;y<H;y++){let row=0;for(let x=0;x<W;x++){const i=(y*W+x)*4,v=px[i]*.3+px[i+1]*.59+px[i+2]*.11;g[y*W+x]=v;row+=v;sum[(y+1)*(W+1)+x+1]=sum[y*(W+1)+x+1]+row}}
+  // 只看中間部分，避開桌面與書邊；比周圍暗的點才算筆畫（不受陰影影響）
+  const r=8;
+  for(let y=Math.floor(H*.15);y<H*.85;y++)for(let x=Math.floor(W*.15);x<W*.85;x++){
+    const x0=Math.max(0,x-r),x1=Math.min(W,x+r+1),y0=Math.max(0,y-r),y1=Math.min(H,y+r+1);
+    const mean=(sum[y1*(W+1)+x1]-sum[y0*(W+1)+x1]-sum[y1*(W+1)+x0]+sum[y0*(W+1)+x0])/((x1-x0)*(y1-y0));
+    if(g[y*W+x]<mean-25)pts.push(x+Math.random()-.5,y+Math.random()-.5);
+  }
+  if(pts.length<400)return 0;
+  const n=W+H,score=deg=>{
+    const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a),h=new Float64Array(n),v=new Float64Array(n);
+    for(let i=0;i<pts.length;i+=2){h[(pts[i]*c-pts[i+1]*s+H)>>1]++;v[(pts[i]*s+pts[i+1]*c+W)>>1]++}
+    let t=0;for(let i=0;i<n;i++)t+=h[i]*h[i]+v[i]*v[i];return t;
+  };
+  const zero=score(0);let best=0,top=zero;
+  for(let d=-15;d<=15;d+=.5){const t=score(d);if(t>top){top=t;best=d}}
+  return top>zero*1.03?best:0;
+}
+// 把照片轉 deg 度（順時針為正），回傳新的畫布；長邊最多 max
+function rotate(b,deg,max=3600){
+  const a=deg*Math.PI/180,c=Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a));
+  const w=b.width*c+b.height*s,h=b.width*s+b.height*c,k=Math.min(1,max/Math.max(w,h));
+  const out=document.createElement('canvas');out.width=Math.round(w*k);out.height=Math.round(h*k);
+  const g=out.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,out.width,out.height);
+  g.translate(out.width/2,out.height/2);g.rotate(a);g.scale(k,k);g.drawImage(b,-b.width/2,-b.height/2);
+  return out;
+}
+function detect(b){const c=rotate(b,0,600);return skew(c.getContext('2d').getImageData(0,0,c.width,c.height).data,c.width,c.height)}
 // 分段：從照片找出每一行（直排為每一欄）的起訖位置，低格起行或上一行未滿即為新段
 function layout(px,W,H){
   const g=new Float64Array((W+1)*(H+1)),lum=new Float32Array(W*H);
@@ -185,8 +216,17 @@ open.onclick=()=>{
   for(const[v,t]of[['body','框內文（紅框）'],['note','框註解（藍框）']]){const o=el('option',t);o.value=v;which.append(o)}
   const unnote=el('button','清除這張的藍框',()=>{delete notebox[sample.value];draw()});
   cv.before(which,unnote,el('p','要把註解變成夾注：選「框註解」，框住頁面上的註解。藍框只用於該張，沒有註解的頁面不用框。'));
+  let angles=[],photo=null;
+  const tilt=el('input',''),deg=el('span','');tilt.type='range';tilt.min=-15;tilt.max=15;tilt.step=.5;tilt.style.width='100%';tilt.ariaLabel='照片旋轉角度';
+  const auto=el('button','自動轉正',()=>{if(photo)turn(angles[sample.value]=detect(photo))});
+  cv.before(el('p','照片歪了就拉下面的滑桿，讓字行對齊淡色格線，再畫框。'),tilt,deg,auto);
+  const turn=a=>{tilt.value=a;deg.textContent=`旋轉 ${a} 度　`;img=rotate(photo,a,1400);cv.width=Math.min(1000,img.width);cv.height=Math.round(img.height*cv.width/img.width);draw()};
+  tilt.oninput=()=>{if(photo)turn(angles[sample.value]=+tilt.value)};
   function draw(){
     const g=cv.getContext('2d');g.drawImage(img,0,0,cv.width,cv.height);
+    g.strokeStyle='#8886';g.lineWidth=1;g.beginPath();
+    for(let k=1;k<10;k++){g.moveTo(cv.width*k/10,0);g.lineTo(cv.width*k/10,cv.height);g.moveTo(0,cv.height*k/10);g.lineTo(cv.width,cv.height*k/10)}
+    g.stroke();
     const n=notebox[sample.value],blue=()=>{if(n){g.strokeStyle='#26d';g.lineWidth=4;g.strokeRect(n[0]*cv.width,n[1]*cv.height,n[2]*cv.width,n[3]*cv.height)}};
     if(!box)return blue();
     const[x,y,w,h]=[box[0]*cv.width,box[1]*cv.height,box[2]*cv.width,box[3]*cv.height];
@@ -196,8 +236,9 @@ open.onclick=()=>{
   }
   async function show(){
     try{
-      img?.close();img=await bitmap(files[sample.value]);
-      cv.width=Math.min(1000,img.width);cv.height=Math.round(img.height*cv.width/img.width);box=boxFor(+sample.value);draw();
+      const i=+sample.value,b=await bitmap(files[i]);
+      if(i!==+sample.value)return b.close();
+      photo?.close();photo=b;box=boxFor(i);turn(angles[i]??=detect(b));
     }catch(e){msg.textContent=e.message}
   }
   let start=null;
@@ -209,7 +250,7 @@ open.onclick=()=>{
     files=[...input.files].sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true}));
     if(!files.length)return;
     sample.textContent='';files.forEach((f,i)=>{const o=el('option','示範頁：第 '+(i+1)+' 張');o.value=i;sample.append(o)});
-    box=null;boxes=[];notebox=[];which.value='body';setup.hidden=false;msg.textContent='已選 '+files.length+' 張，會依檔名順序轉錄。';show();
+    box=null;boxes=[];notebox=[];angles=[];which.value='body';setup.hidden=false;msg.textContent='已選 '+files.length+' 張，會依檔名順序轉錄。';show();
   };
   sample.onchange=show;
 
@@ -290,7 +331,7 @@ open.onclick=()=>{
         const note=notebox[i]&&notebox[i][2]>.02&&notebox[i][3]>.02?notebox[i]:null;
         page=i;part=0;parts=note?2:1;step(0);
         msg.textContent=`轉錄中：第 ${i+1} 張，共 ${files.length} 張。請不要關閉畫面。`;
-        const b=await bitmap(files[i]);
+        const raw0=await bitmap(files[i]),b=rotate(raw0,angles[i]??=detect(raw0));raw0.close();
         const read=async(box,shape)=>{
           const c=el('canvas',''),sw=box[2]*b.width,sh=box[3]*b.height,k=Math.min(1,(cloud?2600:2200)/Math.max(sw,sh));
           c.width=Math.round(sw*k);c.height=Math.round(sh*k);
@@ -313,7 +354,7 @@ open.onclick=()=>{
           const r=await merge(text,await read(note),q=>stop?null:askNote(q,i+1));text=r.text;
           if(r.missed)missed.push(i+1);
         }
-        b.close();if(text)pages.push({text,indent:para.indent,known:shape.lines.length>2});
+        b.width=b.height=0;if(text)pages.push({text,indent:para.indent,known:shape.lines.length>2});
         step(1);
       }
       if(stop)return;
